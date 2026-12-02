@@ -8,7 +8,7 @@
 - Windows 下 Python 读写中文：脚本写成文件，用 `python -X utf8` 运行。
 
 ## 模板 A 海报（server/services/posterTemplate/，路由 /api/poster-templates）
-流程：概念（posterConcept.ts，文本模型）→ 主场景（/template-a/hero，网关生图 gpt-image-2.6-flare-c，**每张 3000 点**）→ 细节定位与裁切（detailCrop.ts，视觉模型 box_2d）→ 真实字体排版（templateA.ts + posterFonts.ts，sharp/Pango，Noto Serif/Sans SC）。
+流程：概念（posterConcept.ts，文本模型）→ 主场景（/template-a/hero，网关生图 gpt-image-2.6-flare-c，**每张 5000 点 = ￥0.5**）→ 细节定位与裁切（detailCrop.ts，视觉模型 box_2d）→ 真实字体排版（templateA.ts + posterFonts.ts，sharp/Pango，Noto Serif/Sans SC）。
 - 画布 2048×1536，主场景占 76.5%，底部三栏细节；标题按 productBox 避让，背景杂时加衬底。
 - 茶几：产品节点“搭配茶几”选贵族/绅士/美居时，构思把该系列茶几拼成编号目录图让模型按沙发款式挑（coffeeTableCatalog.ts，concept.tableStyle = `ct-商品编码`），出图把茶几图作为 secondary_product 传入；选“随机”走 coffeeTables.ts 文字款式库。素材在 assets/coffee-tables，从 08_纯茶几素材 用 `python -X utf8 scripts/import_coffee_tables.py` 重新导入。
 - 场景方向库 sceneDirections.ts：按产品轮换未用过的方向；namesCollide 防撞名（同字集合算撞）。
@@ -19,7 +19,7 @@
 - 和“沙发面料海报”（fabric*，模板 B）不是一回事：这个是纯面料——本地面料文件夹里选一款做主色，同文件夹自动配色，大面料特写 + 名称说明 + 色卡 + 氛围图拼块。
 - 三种版式 slant 斜切 / hex 六边形 / circle 圆形，坐标全在 TEXTILE_LAYOUTS；画布 2000×1414。底色 deriveBackground 取自主面料，文字是真实字体。
 - analyzeFabric 自动避开面料样卡照片上的白色标签纸，取与标签同色的干净区域；标签型号由视觉模型在 /textile/concept 里读出。
-- compose 不出图不扣点；生成时氛围图默认 AI 出 3 张（textileMoods 不填=3，每张 3000 点，确认卡片写明），textileMoods=0 改用面料特写，textileMoodUrls 用用户发的图。
+- compose 不出图不扣点；生成时氛围图默认 AI 出 3 张（textileMoods 不填=3，每张 5000 点 = ￥0.5，确认卡片写明），textileMoods=0 改用面料特写，textileMoodUrls 用用户发的图。
 - 氛围拼贴（moodCollage）：compose 前用视觉模型定位每张图里的人物，有人物的做底图、裁切保住人物、小图避开人物；避不开就改成并排拼贴。大图/色卡按纹理尺度取图（textureFill），颗粒与参考图一致。
 - 脚本里直接调这些服务要 `npx tsx --env-file=.env`，否则视觉模型没凭据会静默回退。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTextilePoster / handleEditTextilePoster（动作 textile_poster / textile_edit）；素材卡“设为主色 · 面料海报”按钮；配色挑选 src/utils/textilePalette.ts。节点 id `template-poster-c-*`，templatePoster.template === 'C'，已存面料原图 URL，改版式/文字/底色只重新排版。

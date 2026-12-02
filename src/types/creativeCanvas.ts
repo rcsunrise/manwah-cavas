@@ -162,7 +162,7 @@ export interface AgentActionParams {
   textileMoodVariation?: boolean;
   /** 氛围图风格：cutout 人物抠图加白边压在拼贴上；collage 普通拼贴 */
   textileMoodStyle?: 'collage' | 'cutout';
-  /** cutout 时用 AI 新出一张白底全身人物再抠（约 3000 点）；不填则从现有氛围图里抠 */
+  /** cutout 时用 AI 新出一张白底全身人物再抠（约 ￥0.5）；不填则从现有氛围图里抠 */
   textileCutoutAi?: boolean;
   /** 主面料：本地素材里的文件名或其中的关键字（如 DSC_8837）；不填用对话里选中的那一张 */
   textileMain?: string;

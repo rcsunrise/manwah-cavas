@@ -188,7 +188,7 @@ describe('面料色卡海报（textile_poster / textile_edit）', () => {
     const text = JSON.stringify(r.planCard?.items);
     expect(text).toContain('六边形');
     expect(text).toContain('AI 生成 3 张');
-    expect(text).toContain('9000 点');
+    expect(text).toContain('15000 点');
   });
 
   it('非法的版式、底色、色卡数、氛围图张数不进入 params', () => {
@@ -207,7 +207,7 @@ describe('面料色卡海报（textile_poster / textile_edit）', () => {
     expect(r.planCard?.params).toMatchObject({ textileLayout: 'circle', textileCode: '', textileMoods: 2, nodeId: 'template-poster-c-1' });
     const items = r.planCard?.items || [];
     expect(items.find(i => i.label === '型号')?.value).toBe('不显示');
-    expect(JSON.stringify(items)).toContain('3000 点');
+    expect(JSON.stringify(items)).toContain('￥0.5');
     expect(JSON.stringify(items)).toContain('旧版保留');
   });
 

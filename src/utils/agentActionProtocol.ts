@@ -292,7 +292,7 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
     items.push({ label: '版式', value: params?.fabricLayout === 'hero3' ? '1 张大竖图 + 2 张小图（参考图 2）' : '4 张氛围照拼贴（参考图 1）' });
     if (params?.fabricCode) items.push({ label: '型号', value: params.fabricCode });
     if (params?.fabricLabel) items.push({ label: '色卡编号', value: params.fabricLabel });
-    items.push({ label: '出图', value: '沙发改白底 1 张 + 抱枕 1 张 + 氛围照 3~4 张，共 5~6 张，每张约 3000 点，约 3~6 分钟' });
+    items.push({ label: '出图', value: '沙发改白底 1 张 + 抱枕 1 张 + 氛围照 3~4 张，共 5~6 张，每张约 ￥0.5，约 3~6 分钟' });
     items.push({ label: '排版', value: '圆形细节、面料色卡取自你的沙发图，文字用真实字体' });
   }
   if (actionId === 'fabric_edit') {
@@ -306,7 +306,7 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
     const regen = (params?.fabricPillow ? 1 : 0) + (params?.fabricMoods?.length || 0);
     items.push({
       label: '出图',
-      value: regen ? `重出 ${regen} 张（每张约 3000 点），其余沿用已有素材重新排版` : '不重新出图，沿用已有素材重新排版，不扣点'
+      value: regen ? `重出 ${regen} 张（每张约 ￥0.5），其余沿用已有素材重新排版` : '不重新出图，沿用已有素材重新排版，不扣点'
     });
     items.push({ label: '结果', value: '作为新版本节点加入画布，旧版保留' });
   }
@@ -332,7 +332,7 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
     if (params?.textileLayout) items.push({ label: edit ? '换版式' : '版式', value: TEXTILE_LAYOUT_LABELS[params.textileLayout] });
     else if (!edit) items.push({ label: '版式', value: '斜切版（可随时在对话里换成六边形版、圆形版）' });
     if (params?.textileMoodVariant !== undefined) items.push({ label: '氛围图排布', value: '换一种拼贴组合（只重新排版）' });
-    if (params?.textileMoodStyle === 'cutout') items.push({ label: '氛围图风格', value: params.textileCutoutAi ? '人物抠图加白边压在拼贴上：AI 新出 1 张白底全身人物再抠图，约 3000 点' : '人物抠图加白边压在拼贴上：从现有氛围图里抠人物，不扣点（背景太杂会抠不出来）' });
+    if (params?.textileMoodStyle === 'cutout') items.push({ label: '氛围图风格', value: params.textileCutoutAi ? '人物抠图加白边压在拼贴上：AI 新出 1 张白底全身人物再抠图，约 ￥0.5' : '人物抠图加白边压在拼贴上：从现有氛围图里抠人物，不扣点（背景太杂会抠不出来）' });
     else if (params?.textileMoodStyle === 'collage') items.push({ label: '氛围图风格', value: '恢复普通拼贴' });
     if (params?.textileMain) items.push({ label: '主面料', value: params.textileMain });
     else if (params?.textileMainColor) items.push({ label: '主面料', value: `文件夹里最接近「${params.textileMainColor}」的一款` });
@@ -346,12 +346,12 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
     // 生成时默认 AI 出 3 张氛围图（参考图左侧那块时装/生活方式拼贴）；修改时只有点名才重出
     const moodCount = params?.textileMoodUrls?.length ? 0 : params?.textileMoods ?? (edit ? 0 : 3);
     if (params?.textileMoodUrls?.length) items.push({ label: '氛围图', value: `用你发的 ${params.textileMoodUrls.length} 张图拼贴，不扣点` });
-    else if (moodCount > 0) items.push({ label: '氛围图', value: `AI 生成 ${moodCount} 张（时装大片、软装静物、氛围静物），每张约 3000 点，约 2~5 分钟` });
+    else if (moodCount > 0) items.push({ label: '氛围图', value: `AI 生成 ${moodCount} 张（时装大片、软装静物、氛围静物），每张约 ￥0.5，约 2~5 分钟` });
     else if (!edit) items.push({ label: '氛围图', value: '不生成，左侧用面料特写代替' });
     items.push({
       label: edit ? '出图' : '方式',
       value: moodCount > 0
-        ? `氛围图共约 ${moodCount * 3000} 点；面料取自你的本地素材、文字用真实字体`
+        ? `氛围图共约 ￥${(moodCount * 0.5).toFixed(1)}（${moodCount * 5000} 点）；面料取自你的本地素材、文字用真实字体`
         : '面料取自你的本地素材、文字用真实字体，不出图、不扣点，约 10~30 秒'
     });
     if (edit) items.push({ label: '结果', value: '作为新版本节点加入画布，旧版保留' });

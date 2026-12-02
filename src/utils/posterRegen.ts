@@ -22,7 +22,7 @@ export function posterRegenOptions(tp: any): PosterRegenOption[] {
   if (!tp?.template) return [];
   const nodeId = tp.productNodeId as string | undefined;
   if (tp.template === 'A') {
-    return [{ label: '再出一版', hint: '换一个没用过的场景方向，重出主图（约 3000 点）', actionId: 'template_poster', params: nodeId ? { nodeId } : {} }];
+    return [{ label: '再出一版', hint: '换一个没用过的场景方向，重出主图（约 ￥0.5）', actionId: 'template_poster', params: nodeId ? { nodeId } : {} }];
   }
   if (tp.template === 'B') {
     const layout: 'collage4' | 'hero3' = tp.layout === 'hero3' ? 'hero3' : 'collage4';
@@ -62,14 +62,14 @@ export function posterRegenOptions(tp: any): PosterRegenOption[] {
     }
     if (tp.moodStyle === 'cutout') {
       opts.push({ label: '恢复普通拼贴', hint: '去掉人物抠图，氛围图回到普通拼贴，不扣点', actionId: 'textile_edit', params: { textileMoodStyle: 'collage' } });
-      opts.push({ label: '换一个抠图人物（AI，约 3000 点）', hint: 'AI 新出一张白底全身人物，抠图加白边压在拼贴上', actionId: 'textile_edit', params: { textileMoodStyle: 'cutout', textileCutoutAi: true } });
+      opts.push({ label: '换一个抠图人物（AI，约 ￥0.5）', hint: 'AI 新出一张白底全身人物，抠图加白边压在拼贴上', actionId: 'textile_edit', params: { textileMoodStyle: 'cutout', textileCutoutAi: true } });
     } else {
       opts.push({ label: '人物抠图叠压（用现有氛围图）', hint: '从氛围图里抠出人物，加白边压在拼贴上，不扣点；背景太杂会抠不出来', actionId: 'textile_edit', params: { textileMoodStyle: 'cutout' } });
-      opts.push({ label: '人物抠图叠压（AI 新出人物）', hint: 'AI 出 1 张白底全身人物再抠图，加白边压在拼贴上（约 3000 点）', actionId: 'textile_edit', params: { textileMoodStyle: 'cutout', textileCutoutAi: true } });
+      opts.push({ label: '人物抠图叠压（AI 新出人物）', hint: 'AI 出 1 张白底全身人物再抠图，加白边压在拼贴上（约 ￥0.5）', actionId: 'textile_edit', params: { textileMoodStyle: 'cutout', textileCutoutAi: true } });
     }
     opts.push({
       label: '重出氛围图（换人物场景）',
-      hint: 'AI 重新生成 3 张氛围图，换不同的人物、场景与机位（约 9000 点）',
+      hint: 'AI 重新生成 3 张氛围图，换不同的人物、场景与机位（约 ￥1.5）',
       actionId: 'textile_edit',
       params: { textileMoods: 3, textileMoodVariation: true, textileMoodVariant: mv + 1 }
     });

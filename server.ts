@@ -82,7 +82,7 @@ function fileLog(msg: string) {
 const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
 
 const modelPrices: Record<string, { input: number, output: number, per_image?: number }> = {
-  // 基于汇率: 1 USD = 10,000 点
+  // 计价: 10,000 点 = 1W = ￥1
   
   'gemini-3.1-pro-preview': { input: 12500, output: 50000 }, // $1.25/$5 -> 12,500/50,000 pts per 1M
   'gemini-3.1-flash-preview': { input: 1400, output: 1400 }, // $0.14 -> 1,400 pts per 1M
@@ -114,39 +114,50 @@ function getPriceData(model: string) {
 }
 
 
-// 基于 1 USD = 10,000 点的精细化计价函数
+// 生图计价（10,000 点 = 1W = ￥1）
 function getImagePoints(model: string, resolution: string): number {
   const modelKey = model.toLowerCase();
   const res = resolution || '1K';
 
-  // 1. 极速版 (v2.5 Flash) - 0.02W
-  if ((modelKey.includes('2.5') || modelKey.includes('极速')) && !modelKey.includes('gpt-image')) {
-    return 200; 
-  }
-  
-  // 2. 标准版 (v3.1 Flash) - 2K 锚点 0.22W (2200)
-  if (modelKey.includes('3.1') || modelKey.includes('标准')) {
-    if (res === '1K') return 1100; // 0.11W
-    if (res === '4K') return 4400; // 0.44W
-    return 2200; // 默认 (按 2K 锚点计费)
-  }
-  
-  // 3. 旗舰版 (v3.0 Pro) - 4K 锚点 0.5W (5000)
-  if (modelKey.includes('3.0') || modelKey.includes('3-pro') || modelKey.includes('旗舰')) {
-    if (res === '1K') return 1250;  // 0.125W (梯度起点)
-    if (res === '2K') return 2500;  // 0.25W (梯度中点)
-    return 5000; // 4K 终点
-  }
+  // 价目与线上 manwah-sy.ai.studio 审计流水对齐（2026-12-02 核对）：1W = 10,000 点 = ￥1
 
-  // 4. GPT 画图 (gpt-image)
+  // GPT 画图
   if (modelKey.includes('gpt-image')) {
+    if (modelKey.includes('sunburst')) return 8000;        // 2.5/2.6 Sunburst：0.8W 每张
+    if (modelKey.includes('flare')) return 5000;           // 2.5/2.6 Flare：0.5W 每张（2K/4K 同价）
+    if (/gpt-image-2(-c|-all)?$/.test(modelKey)) return 2500; // gpt-image-2 / 2-c / 2-all：0.25W
+    // gpt-image-1 / 1.5：线上无流水，沿用原分档
     if (res === '1K') return 1500;
-    if (res === '2K') return 3000;
     if (res === '4K') return 6000;
     return 3000;
   }
 
-  return 550; // 默认按标准 1K 兜底
+  // 豆包 Seedream 5.5：0.79W
+  if (modelKey.includes('seedream')) return 7900;
+
+  // Nano Banana 2.1：0.5W，4K 1.0W
+  if (modelKey.includes('nano-banana') || modelKey.includes('nano banana')) {
+    return res === '4K' ? 10000 : 5000;
+  }
+
+  // 极速版 (v2.5 Flash)：线上无流水，沿用 0.02W
+  if (modelKey.includes('2.5') || modelKey.includes('极速')) {
+    return 200;
+  }
+
+  // 标准版 (v3.1 Flash)：1K/2K 0.79W，4K 1.26W，512px 0.4W
+  if (modelKey.includes('3.1') || modelKey.includes('标准')) {
+    if (res === '512px') return 4000;
+    if (res === '4K') return 12600;
+    return 7900;
+  }
+
+  // 旗舰版 (v3 Pro)：2K 1.48W；线上暂无 1K/4K 流水，统一按 1.48W
+  if (modelKey.includes('3.0') || modelKey.includes('3-pro') || modelKey.includes('旗舰')) {
+    return 14800;
+  }
+
+  return 7900; // 未知生图模型按标准版兜底，宁多勿少
 }
 
 async function chargeUser(userId: string, tokens: number, model: string, resolution: string | null, deptId: string | null, type: 'chat' | 'image_generation' = 'image_generation', inputTokens: number = 0, outputTokens: number = 0, providerMarker: string = '') {

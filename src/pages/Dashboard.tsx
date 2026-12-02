@@ -121,7 +121,7 @@ export const fetchAdminStats = async () => {
         current: totalRecharged - totalConsumed,
       };
 
-      // 关键修正：1 USD = 10,000 点
+      // 关键修正：￥1 = 1W = 10,000 点
       totalCapacity = totalBalance.recharged * 10000;
       tokensUsed = Math.round(totalBalance.consumed * 10000);
 
@@ -467,7 +467,7 @@ export default function Dashboard() {
           <div className="p-4 rounded-xl border bg-red-50 border-red-200 text-red-900 flex items-center gap-2 animate-pulse">
             <AlertCircle className="h-5 w-5" />
             <div className="text-sm font-bold">
-              部门 API 余额不足 (${totalBalance.current.toFixed(2)} remaining). 请尽快充值以避免服务中断！
+              部门 API 余额不足 (剩余 ￥{totalBalance.current.toFixed(2)}). 请尽快充值以避免服务中断！
             </div>
           </div>
         )}
@@ -486,11 +486,11 @@ export default function Dashboard() {
             <>
               <div className="bg-white p-6 rounded-2xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-gray-100 flex flex-col justify-center relative overflow-hidden group">
                  <p className="text-xs font-black text-gray-500 uppercase tracking-widest mb-1 relative z-10 transition-colors group-hover:text-stone-900">Total Recharged</p>
-                 <h3 className="text-3xl font-black text-stone-900 relative z-10 font-mono tracking-tighter">${totalBalance.recharged.toFixed(2)}</h3>
+                 <h3 className="text-3xl font-black text-stone-900 relative z-10 font-mono tracking-tighter">￥{totalBalance.recharged.toFixed(2)}</h3>
               </div>
               <div className="bg-white p-6 rounded-2xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-gray-100 flex flex-col justify-center relative overflow-hidden group">
                  <p className="text-xs font-black text-gray-500 uppercase tracking-widest mb-1 relative z-10 transition-colors group-hover:text-stone-900">Total Consumed</p>
-                 <h3 className="text-3xl font-black text-stone-900 relative z-10 font-mono tracking-tighter">${totalBalance.consumed.toFixed(2)}</h3>
+                 <h3 className="text-3xl font-black text-stone-900 relative z-10 font-mono tracking-tighter">￥{totalBalance.consumed.toFixed(2)}</h3>
               </div>
             </>
           ) : (
@@ -540,13 +540,13 @@ export default function Dashboard() {
                   <div>
                     <h4 className="font-bold text-stone-900 mb-1">{dept.dept_name}</h4>
                     <p className="text-xs text-stone-500 mb-3">
-                      总充值 ${dept.recharged.toFixed(2)} | 已用 ${dept.consumed.toFixed(2)}
+                      总充值 ￥{dept.recharged.toFixed(2)} | 已用 ￥{dept.consumed.toFixed(2)}
                     </p>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-bold text-stone-500">剩余可用</span>
                     <span className={`text-lg font-black ${dept.current < 10 ? 'text-red-500' : 'text-emerald-600'}`}>
-                      ${dept.current.toFixed(2)}
+                      ￥{dept.current.toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -581,7 +581,7 @@ export default function Dashboard() {
           {/* Model Distribution */}
           <div className="bg-white p-6 rounded-2xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-gray-100 overflow-hidden flex flex-col justify-between">
              <h3 className="font-bold text-gray-800 text-sm mb-4">
-                {(isAdmin || isDeptAdmin) ? "各模型消费分布 (USD)" : "模型使用分布 (W 点数)"}
+                {(isAdmin || isDeptAdmin) ? "各模型消费分布 (￥)" : "模型使用分布 (W 点数)"}
              </h3>
              <div className="h-[300px] w-full min-h-[300px]">
                 {modelData.length > 0 ? (
@@ -651,7 +651,7 @@ export default function Dashboard() {
                         cursor={{ fill: '#F5F5F4' }}
                         contentStyle={{ borderRadius: '12px', border: 'none' }}
                       />
-                      <Bar dataKey="cost" fill="#00C49F" name="Cost (USD)" radius={[0, 4, 4, 0]} barSize={24} />
+                      <Bar dataKey="cost" fill="#00C49F" name="花费 (￥)" radius={[0, 4, 4, 0]} barSize={24} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -683,8 +683,8 @@ export default function Dashboard() {
                   <th className="py-3 px-2 whitespace-nowrap">员工 ID</th>
                   <th className="py-3 px-2 whitespace-nowrap">模型</th>
                   <th className="py-3 px-2 whitespace-nowrap">精度</th>
-                  <th className="py-3 px-2 whitespace-nowrap">点数消耗</th>
-                  <th className="py-3 px-2 whitespace-nowrap">估值 (USD)</th>
+                  <th className="py-3 px-2 whitespace-nowrap">消耗额度 (W)</th>
+                  <th className="py-3 px-2 whitespace-nowrap">消耗金额 (￥)</th>
                 </tr>
               </thead>
               <tbody className="text-sm">
@@ -706,7 +706,7 @@ export default function Dashboard() {
                       {(Number(log.tokens_used) / 10000).toFixed(2)} W
                     </td>
                     <td className="py-3 px-2 font-mono text-stone-500">
-                      ${(Number(log.tokens_used) / 10000).toFixed(2)}
+                      ￥{(Number(log.tokens_used) / 10000).toFixed(2)}
                     </td>
                   </tr>
                 ))}
@@ -735,7 +735,7 @@ export default function Dashboard() {
                   </span>
                 </div>
                 <div className="font-mono font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded shrink-0 text-[10px]">
-                   估: ${(Number(log.tokens_used) / 10000).toFixed(2)}
+                   估: ￥{(Number(log.tokens_used) / 10000).toFixed(2)}
                 </div>
               </div>
             ))}
@@ -778,7 +778,7 @@ export default function Dashboard() {
               </div>
 
               <div>
-                <label className="block text-xs font-black text-stone-500 uppercase tracking-widest mb-2">充值金额 (USD)</label>
+                <label className="block text-xs font-black text-stone-500 uppercase tracking-widest mb-2">充值金额 (￥)</label>
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-stone-400 font-bold">$</span>
                   <input 

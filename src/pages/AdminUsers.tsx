@@ -266,16 +266,16 @@ const AdjustQuotaModal = ({ user, onClose, onUpdate, systemBalance }: {
             正在为员工 <span className="font-bold text-stone-800">{user.username || user.employee_id}</span> 分配配额。
           </p>
           <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider px-1">
-            <span className="text-stone-400 font-black">系统账面余额: <span className="text-stone-600">${systemBalance.toFixed(2)}</span></span>
+            <span className="text-stone-400 font-black">系统账面余额: <span className="text-stone-600">￥{systemBalance.toFixed(2)}</span></span>
             <span className={estimatedCost > systemBalance ? 'text-red-500 font-black' : 'text-emerald-600'}>
-              预估价值: ${estimatedCost.toFixed(2)} (1W=$1)
+              预估价值: ￥{estimatedCost.toFixed(2)} (1W=￥1)
             </span>
           </div>
         </div>
 
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-bold text-stone-700 mb-2">调整数量 (10000 = 1W = $1)</label>
+            <label className="block text-sm font-bold text-stone-700 mb-2">调整数量 (10000 = 1W = ￥1)</label>
             <input 
               type="number" 
               className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl focus:border-stone-900 outline-none transition-all"
@@ -663,7 +663,7 @@ export default function AdminUsers() {
                      </select>
                    </div>
                    <div>
-                     <label className="block text-sm font-bold text-stone-700 mb-2">初始额度 (1W=$1, 默认为10W)</label>
+                     <label className="block text-sm font-bold text-stone-700 mb-2">初始额度 (1W=￥1, 默认为10W)</label>
                      <input 
                        type="number"
                        placeholder="100000" 

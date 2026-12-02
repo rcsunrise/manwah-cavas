@@ -19,7 +19,7 @@ function formatUsageLogs(logRecords: any[]) {
       "渲染规格/类型": r.model_res || '-',
       "消耗点数(Points)": r.tokens_used,
       "消耗额度(W)": Number((Number(r.tokens_used || 0) / 10000).toFixed(2)),
-      "消耗美金($)": r.cost_usd,
+      "花费(￥)": r.cost_usd,
       "操作类型": r.type || 'AI_CALL',
       "使用时间": new Date(r.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
     };
@@ -259,11 +259,11 @@ export default function DepartmentBilling() {
       }
       
       const totalPoints = allRecords.reduce((sum, item) => sum + (Number(item['消耗点数(Points)']) || 0), 0);
-      const totalCostUsd = allRecords.reduce((sum, item) => sum + (Number(item['消耗美金($)']) || 0), 0);
+      const totalCostUsd = allRecords.reduce((sum, item) => sum + (Number(item['花费(￥)']) || 0), 0);
       
       const exportData = allRecords.map(({ log_id, ...rest }) => rest);
       
-      exportData.push({'使用时间': '', '使用部门': '', '对方工号': '', '员工姓名': '', '调用模型': '', '渲染规格/类型': '', '消耗点数(Points)': 0, '消耗额度(W)': 0, '消耗美金($)': 0, '操作类型': ''}); 
+      exportData.push({'使用时间': '', '使用部门': '', '对方工号': '', '员工姓名': '', '调用模型': '', '渲染规格/类型': '', '消耗点数(Points)': 0, '消耗额度(W)': 0, '花费(￥)': 0, '操作类型': ''}); 
       
       exportData.push({
           '使用时间': '===============',
@@ -274,7 +274,7 @@ export default function DepartmentBilling() {
           '渲染规格/类型': '',
           '消耗点数(Points)': totalPoints,
           '消耗额度(W)': Number((totalPoints / 10000).toFixed(2)),
-          '消耗美金($)': Number(totalCostUsd.toFixed(4)),
+          '花费(￥)': Number(totalCostUsd.toFixed(4)),
           '操作类型': ''
       });
 
@@ -288,7 +288,7 @@ export default function DepartmentBilling() {
          { wch: 15 }, // 规格
          { wch: 15 }, // 点数
          { wch: 12 }, // 额度W
-         { wch: 12 }, // 美金
+         { wch: 12 }, // 花费￥
          { wch: 10 }, // 操作类型
          { wch: 22 }  // 时间
       ];
@@ -426,7 +426,7 @@ export default function DepartmentBilling() {
              </div>
              <div>
                 <div className="text-sm text-stone-500 font-medium tracking-wide">总充值 (Recharged)</div>
-                <div className="text-2xl font-black text-stone-800">${summary.recharged.toFixed(2)}</div>
+                <div className="text-2xl font-black text-stone-800">￥{summary.recharged.toFixed(2)}</div>
              </div>
           </div>
           <div className="bg-white p-5 rounded-2xl shadow-sm border border-stone-200 flex items-center gap-4">
@@ -435,7 +435,7 @@ export default function DepartmentBilling() {
              </div>
              <div>
                 <div className="text-sm text-stone-500 font-medium tracking-wide">已使用 (Consumed)</div>
-                <div className="text-2xl font-black text-stone-800">${summary.consumed.toFixed(2)}</div>
+                <div className="text-2xl font-black text-stone-800">￥{summary.consumed.toFixed(2)}</div>
              </div>
           </div>
           <div className="bg-white p-5 rounded-2xl shadow-sm border border-stone-200 flex items-center gap-4">
@@ -444,7 +444,7 @@ export default function DepartmentBilling() {
              </div>
              <div>
                 <div className="text-sm text-stone-500 font-medium tracking-wide">剩余可用 (Balance)</div>
-                <div className={`text-2xl font-black ${summary.current < 10 ? 'text-red-500' : 'text-emerald-600'}`}>${summary.current.toFixed(2)}</div>
+                <div className={`text-2xl font-black ${summary.current < 10 ? 'text-red-500' : 'text-emerald-600'}`}>￥{summary.current.toFixed(2)}</div>
              </div>
           </div>
         </div>
@@ -520,7 +520,7 @@ export default function DepartmentBilling() {
                             <th className="py-4 px-5">工号 / 姓名</th>
                             <th className="py-4 px-5">模型 & 参数</th>
                             <th className="py-4 px-5 text-right">消耗 (W)</th>
-                            <th className="py-4 px-5 text-right">花费 ($)</th>
+                            <th className="py-4 px-5 text-right">花费 (￥)</th>
                             {isAdmin && <th className="py-4 px-5 text-center">系统审计/校回</th>}
                         </tr>
                     </thead>
@@ -548,7 +548,7 @@ export default function DepartmentBilling() {
                                     </span>
                                 </td>
                                 <td className="py-3 px-5 text-right font-mono font-black text-stone-800 text-sm">
-                                    ${onlyAnomalies ? displayData.reduce((sum, item) => sum + (Number(item['消耗美金($)']) || 0), 0).toFixed(4) : summary.consumed.toFixed(4)}
+                                    ￥{onlyAnomalies ? displayData.reduce((sum, item) => sum + (Number(item['花费(￥)']) || 0), 0).toFixed(4) : summary.consumed.toFixed(4)}
                                 </td>
                                 {isAdmin && <td className="py-3 px-5 text-center text-stone-400 font-bold">--</td>}
                             </tr>
@@ -600,7 +600,7 @@ export default function DepartmentBilling() {
                                         </span>
                                     </td>
                                     <td className="py-3 px-5 text-right font-mono font-medium text-stone-500">
-                                        ${Number(row['消耗美金($)'] || 0).toFixed(4)}
+                                        ￥{Number(row['花费(￥)'] || 0).toFixed(4)}
                                     </td>
                                     {isAdmin && (
                                         <td className="py-3 px-5 text-center">

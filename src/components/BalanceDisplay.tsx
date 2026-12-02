@@ -15,13 +15,8 @@ export const BalanceDisplay: React.FC<BalanceDisplayProps> = ({ quotaLimit, quot
     maximumFractionDigits: 2 
   });
   
-  // 将 Token 换回美元显示 (10,000 Points = 1 USD)
-  const displayUSD = (remainingTokens / 10000).toLocaleString(undefined, { 
-    style: 'currency', 
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+  // 10,000 点 = 1W = ￥1
+  const displayCNY = `￥${displayW}`;
 
   const usagePercent = quotaLimit > 0 ? (quotaUsed / quotaLimit) * 100 : 0;
 
@@ -31,7 +26,7 @@ export const BalanceDisplay: React.FC<BalanceDisplayProps> = ({ quotaLimit, quot
             <div className="text-xs font-bold text-gray-500">部门可用额度</div>
             <div className="bg-black text-white text-[10px] px-2 py-0.5 rounded">ACTIVE</div>
         </div>
-        <div className="text-4xl font-black text-gray-900 tracking-tighter mb-4">{displayUSD} <span className="text-sm text-gray-400">/ {displayW}W</span></div>
+        <div className="text-4xl font-black text-gray-900 tracking-tighter mb-4">{displayCNY} <span className="text-sm text-gray-400">/ {displayW}W</span></div>
         
         <div className="flex justify-between text-xs font-bold mb-1">
             <span className="text-gray-500">使用进度</span>
@@ -44,8 +39,8 @@ export const BalanceDisplay: React.FC<BalanceDisplayProps> = ({ quotaLimit, quot
             ></div>
         </div>
         <div className="flex justify-between text-[10px] text-gray-400 mt-2">
-            <span>总额度 {(quotaLimit / 10000).toFixed(0)}W</span>
-            <span className="text-[#D37F46] font-bold">已消耗 {((quotaUsed || 0) / 10000).toFixed(2)}W</span>
+            <span>总额度 ￥{(quotaLimit / 10000).toFixed(2)} ({(quotaLimit / 10000).toFixed(0)}W)</span>
+            <span className="text-[#D37F46] font-bold">已消耗 ￥{((quotaUsed || 0) / 10000).toFixed(2)} ({((quotaUsed || 0) / 10000).toFixed(2)}W)</span>
         </div>
     </div>
   );

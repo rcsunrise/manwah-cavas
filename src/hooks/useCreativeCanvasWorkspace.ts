@@ -4082,7 +4082,7 @@ export function useCreativeCanvasWorkspace(
       }
       let cutoutImage: string | undefined;
       if (params?.textileMoodStyle === 'cutout' && params?.textileCutoutAi) {
-        finishTaskCard(taskId, 'running', '3/4 AI 生成白底全身人物（约 3000 点）并抠图…');
+        finishTaskCard(taskId, 'running', '3/4 AI 生成白底全身人物（约 ￥0.5）并抠图…');
         const r = await textilePostJson('/api/poster-templates/textile/mood', {
           concept, index: 0, count: 1, layout, mainColor, kind: 'cutout',
           model: selectedModel || undefined, resolution: selectedResolution || '2K'
@@ -4301,7 +4301,7 @@ export function useCreativeCanvasWorkspace(
         if (fresh.length) moods = fresh;
       }
       if (moodStyle === 'cutout' && params?.textileCutoutAi) {
-        finishTaskCard(taskId, 'running', 'AI 生成白底全身人物（约 3000 点）并抠图…');
+        finishTaskCard(taskId, 'running', 'AI 生成白底全身人物（约 ￥0.5）并抠图…');
         const r = await textilePostJson('/api/poster-templates/textile/mood', {
           concept, index: 0, count: 1, layout, mainColor: tp.mainColor, kind: 'cutout',
           model: selectedModel || undefined, resolution: selectedResolution || '2K'
