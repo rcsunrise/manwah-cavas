@@ -104,6 +104,8 @@ interface AgentPanelProps {
   planTargetAudience?: string;
   setPlanTargetAudience?: (audience: string) => void;
   planScreenCount?: number;
+  /** 企划对象（画布上有多张产品图时）：主产品图 / 所选产品图文件名 */
+  planProductLabel?: string | null;
   setPlanScreenCount?: (count: number) => void;
   planAspectRatio?: string;
   setPlanAspectRatio?: (ratio: string) => void;
@@ -487,6 +489,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   planTargetAudience,
   setPlanTargetAudience,
   planScreenCount,
+  planProductLabel,
   setPlanScreenCount,
   planAspectRatio,
   setPlanAspectRatio,
@@ -2425,6 +2428,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 )}
               </div>
 
+              {planProductLabel && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F9F5EF] border border-[#E5E0D8] text-[11px]">
+                  <span className="min-w-0 truncate text-stone-600">
+                    企划产品：<span className="font-bold text-[#8C6F43]">{planProductLabel}</span>
+                  </span>
+                  <span className="shrink-0 text-stone-400">在画布上点选产品图切换</span>
+                </div>
+              )}
               <button
                 onClick={() => onGenerateNineGridPlan()}
                 disabled={isPlanGenerating}

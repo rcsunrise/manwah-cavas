@@ -135,6 +135,11 @@ const initialNodes: Node[] = [
 const initialEdges: Edge[] = [];
 
 /** 主产品图节点：上传会提取 DNA、驱动企划；画布上其他产品图节点各自独立 */
+/** 有图的产品图节点数 */
+function productNodeCountForLabel(list: Node[]): number {
+  return list.filter(n => (n.id === 'img-node-1' || n.type === 'productImageNode' || n.type === 'productImage') && (n.data as any)?.imageUrl).length;
+}
+
 export function isMainProductNodeId(id: string | undefined | null): boolean {
   return id === 'img-node-1' || id === 'product-image-node-1';
 }
@@ -380,6 +385,10 @@ export function useCreativeCanvasWorkspace(
   const [planError, setPlanError] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedSceneIndex, setSelectedSceneIndex] = useState<number | null>(null);
+  // 企划对象：最近在画布上点选的非主产品图节点（null = 主产品）。非主产品图各自带 DNA，企划 / 出图都跟着它走
+  const [planProductNodeId, setPlanProductNodeId] = useState<string | null>(null);
+  const planProductNodeIdRef = useRef<string | null>(null);
+  planProductNodeIdRef.current = planProductNodeId;
 
   // Model & Resolution config for Image Generation
   // 默认出图模型：GPT 2.6 Flare（实测产品保真、中文字准确、约 40 秒）；Sunburst 作为高质量选项
@@ -1715,11 +1724,31 @@ export function useCreativeCanvasWorkspace(
       setPlanError('无法初始化项目容器');
       return;
     }
-    // 上传时没自动提取 DNA：做企划前补提一次
-    if (!activeDnaRef.current && uploadedBase64Ref.current) {
+    // 企划对象：画布上点选过的非主产品图 → 用它自己的 DNA；否则用主产品 DNA
+    const planProduct = resolvePlanProductNode(planProductNodeIdRef.current);
+    let planProductDna: ProductVisualDNA | null = null;
+    if (planProduct) {
+      planProductDna = ((planProduct.data as any)?.dna as ProductVisualDNA | undefined) || null;
+      if (!planProductDna) {
+        addAgentMessage(`正在提取「${(planProduct.data as any)?.fileName || '所选产品图'}」的产品 DNA...`);
+        planProductDna = await extractProductNodeDna(planProduct.id);
+      }
+      if (!planProductDna) {
+        const msg = '所选产品图的 DNA 提取失败，请在该产品节点上点“重新分析”后重试';
+        setPlanError(msg);
+        addAgentMessage(`❌ ${msg}`);
+        return;
+      }
+    } else if (!activeDnaRef.current && uploadedBase64Ref.current) {
+      // 上传时没自动提取 DNA：做企划前补提一次
       const raw = uploadedBase64Ref.current;
       await performDnaExtraction(proj, raw.startsWith('data:') ? raw : `data:image/jpeg;base64,${raw}`);
     }
+    const planDnaForRun = planProduct ? planProductDna : activeDna;
+    const planProductLabelText = planProduct ? `产品：${(planProduct.data as any)?.fileName || '所选产品图'} · ` : '';
+    // 新生成的企划 / 分镜节点记下企划对象，之后出图、重策划都跟着它走
+    const stampPlanProduct = (list: Node[]) =>
+      planProduct ? list.map(n => ({ ...n, data: { ...n.data, planProductNodeId: planProduct.id } })) : list;
 
     isPlanGeneratingRef.current = true;
     setIsPlanGenerating(true);
@@ -1737,7 +1766,7 @@ export function useCreativeCanvasWorkspace(
       taskCard: {
         title: `生成 ${screenCount} 屏企划方案`,
         status: 'running',
-        detail: `${modelDisplayName}${planAgentModel.startsWith('gpt-') ? ' 结构化输出' : ' 策划引擎'} · 深度思考可能需要 1~2 分钟`
+        detail: `${planProductLabelText}${modelDisplayName}${planAgentModel.startsWith('gpt-') ? ' 结构化输出' : ' 策划引擎'} · 深度思考可能需要 1~2 分钟`
       }
     });
 
@@ -1837,7 +1866,8 @@ export function useCreativeCanvasWorkspace(
           targetAudience: planTargetAudience,
           screenCount,
           aspectRatio,
-          dna: activeDna,
+          dna: planDnaForRun,
+          ...(planProduct ? { dnaProductNodeId: planProduct.id } : {}),
           enableWebSearch: planEnableSearch,
           searchKeywords: planSearchKeywords,
           styleReferenceImages: sanitizedStyleRefImages,
@@ -1868,7 +1898,7 @@ export function useCreativeCanvasWorkspace(
       }
 
       if (genData.success && genData.agentRun) {
-        const run: AgentRun = genData.agentRun;
+        const run: AgentRun = { ...genData.agentRun, productNodeId: planProduct?.id };
         setAgentRun(run);
 
         let offsetY = 0;
@@ -1877,7 +1907,7 @@ export function useCreativeCanvasWorkspace(
           const maxPlanY = planNodes.length > 0 ? Math.max(...planNodes.map(n => n.position.y)) : 0;
           offsetY = planNodes.length > 0 ? maxPlanY + 1200 : 0;
 
-          const adapterResult = mapExistingNineGridResultToCanvasNodes(run, activeDna, {
+          const adapterResult = mapExistingNineGridResultToCanvasNodes(run, planDnaForRun, {
             offsetY,
             onViewFullPlan: () => {
               setSelectedNodeId(`plan-node-${run.id}`);
@@ -1894,11 +1924,11 @@ export function useCreativeCanvasWorkspace(
           });
 
           const withoutNew = prev.filter(p => !adapterResult.nodes.some(n => n.id === p.id));
-          return [...withoutNew, ...adapterResult.nodes];
+          return [...withoutNew, ...stampPlanProduct(adapterResult.nodes)];
         });
 
         setEdges(prev => {
-          const adapterResult = mapExistingNineGridResultToCanvasNodes(run, activeDna, { offsetY });
+          const adapterResult = mapExistingNineGridResultToCanvasNodes(run, planDnaForRun, { offsetY });
           const withoutNew = prev.filter(e => !adapterResult.edges.some(newE => newE.id === e.id));
           return [...withoutNew, ...adapterResult.edges];
         });
@@ -1954,7 +1984,7 @@ export function useCreativeCanvasWorkspace(
               if (pollRes.ok) {
                 const pollData = await pollRes.json();
                 if (pollData.success && pollData.agentRun) {
-                  const run: AgentRun = pollData.agentRun;
+                  const run: AgentRun = { ...pollData.agentRun, productNodeId: planProduct?.id };
                   if (run.plan && (run.status === 'plan_review' || run.status === 'plan_approved' || run.status === 'completed')) {
                     setAgentRun(run);
 
@@ -1964,7 +1994,7 @@ export function useCreativeCanvasWorkspace(
                       const maxPlanY = planNodes.length > 0 ? Math.max(...planNodes.map(n => n.position.y)) : 0;
                       offsetY = planNodes.length > 0 ? maxPlanY + 1200 : 0;
 
-                      const adapterResult = mapExistingNineGridResultToCanvasNodes(run, activeDna, {
+                      const adapterResult = mapExistingNineGridResultToCanvasNodes(run, planDnaForRun, {
                         offsetY,
                         onViewFullPlan: () => {
                           setSelectedNodeId(`plan-node-${run.id}`);
@@ -1981,11 +2011,11 @@ export function useCreativeCanvasWorkspace(
                       });
 
                       const withoutNew = prev.filter(p => !adapterResult.nodes.some(n => n.id === p.id));
-                      return [...withoutNew, ...adapterResult.nodes];
+                      return [...withoutNew, ...stampPlanProduct(adapterResult.nodes)];
                     });
 
                     setEdges(prev => {
-                      const adapterResult = mapExistingNineGridResultToCanvasNodes(run, activeDna, { offsetY });
+                      const adapterResult = mapExistingNineGridResultToCanvasNodes(run, planDnaForRun, { offsetY });
                       const withoutNew = prev.filter(e => !adapterResult.edges.some(newE => newE.id === e.id));
                       return [...withoutNew, ...adapterResult.edges];
                     });
@@ -2262,7 +2292,14 @@ export function useCreativeCanvasWorkspace(
     try {
       const authHeaders = await getAuthHeaders();
       const cleanPromptHint = typeof promptHint === 'string' ? promptHint : '优化核心卖点与构图';
-      const replanPayload = { promptHint: cleanPromptHint, dna: activeDna };
+      // 企划是给非主产品图做的：重策划也用那张图自己的 DNA
+      const replanProduct = resolvePlanProductNode(agentRun.productNodeId);
+      const replanDna = ((replanProduct?.data as any)?.dna as ProductVisualDNA | undefined) || activeDna;
+      const replanPayload = {
+        promptHint: cleanPromptHint,
+        dna: replanDna,
+        ...(replanProduct ? { dnaProductNodeId: replanProduct.id } : {})
+      };
       assertSerializableRequestPayload(replanPayload, 'replanPayload');
 
       const res = await fetch(`/api/agent/${agentRun.id}/screens/${screenIndex}/replan`, {
@@ -2533,24 +2570,30 @@ export function useCreativeCanvasWorkspace(
 
     // 「生成带字海报」统一走模板 A：文本模型先构思名字与文案 → 无字场景图 → 后端真实字体排版 + 细节裁切。
     // 不再让图像模型自己画字。批量生成（fromBatch）按屏排队、版式各异，仍走原链路；纯净底图也不受影响。
+    // 企划是给哪张产品图做的：非主产品图用它自己的图和 DNA，否则用主产品
+    const runForProduct = agentRunRef.current || agentRun;
+    const planProductNode = resolvePlanProductNode(runForProduct?.productNodeId);
+
     if (withText && !fromBatch) {
       const mainProduct = (nodesRef.current || nodes).find(n => n.id === 'img-node-1');
+      const posterProduct = planProductNode || mainProduct;
       return handleGenerateTemplatePoster({
         screenIndex,
-        nodeId: mainProduct ? mainProduct.id : undefined,
+        nodeId: posterProduct ? posterProduct.id : undefined,
         hint: reviewFeedback || undefined
       });
     }
 
     const currentNodes = nodesRef.current || nodes;
-    const currentRun = agentRunRef.current || agentRun;
-    const currentDna = activeDnaRef.current || activeDna || currentRun?.dna;
+    const currentRun = runForProduct;
+    const planProductDna = ((planProductNode?.data as any)?.dna as ProductVisualDNA | undefined) || null;
+    const currentDna = planProductDna || activeDnaRef.current || activeDna || currentRun?.dna;
 
     const modelToUse = overrideModel || selectedModel || 'gemini-3.1-flash-image';
     const resolutionToUse = overrideResolution || selectedResolution || '2K';
     const isGpt = modelToUse.includes('gpt-image');
 
-    let rawB64 = uploadedBase64Ref.current || uploadedBase64;
+    let rawB64 = planProductNode ? ((planProductNode.data as any).imageUrl as string) : uploadedBase64Ref.current || uploadedBase64;
     if (!rawB64) {
       const imgNode = currentNodes.find(n => n.id === 'img-node-1' || n.type === 'productImageNode' || n.type === 'productImage');
       if (imgNode?.data?.imageUrl) {
@@ -3016,6 +3059,57 @@ export function useCreativeCanvasWorkspace(
     }
   };
 
+  const isProductImageNodeLike = (n: Node) => n.id === 'img-node-1' || n.type === 'productImageNode' || n.type === 'productImage';
+
+  /** 企划 / 出图要用的非主产品图节点；传 null 或节点不存在、没有图、是主产品时返回 null（= 用主产品） */
+  const resolvePlanProductNode = (nodeId: string | null | undefined): Node | null => {
+    if (!nodeId) return null;
+    const n = (nodesRef.current || nodes).find(x => x.id === nodeId);
+    return n && isProductImageNodeLike(n) && !isMainProductNodeId(n.id) && (n.data as any)?.imageUrl ? n : null;
+  };
+
+  // 在画布上点选产品图时切换企划对象
+  useEffect(() => {
+    if (!selectedNodeId) return;
+    const n = (nodesRef.current || nodes).find(x => x.id === selectedNodeId);
+    if (n && isProductImageNodeLike(n)) setPlanProductNodeId(isMainProductNodeId(n.id) ? null : n.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNodeId]);
+
+  /**
+   * 非主产品图节点各自提取 DNA：结果只存在这个节点上（persist: false，不覆盖项目 / 主产品 DNA）。
+   */
+  const extractProductNodeDna = async (nodeId: string, imageUrl?: string): Promise<ProductVisualDNA | null> => {
+    const node = (nodesRef.current || nodes).find(n => n.id === nodeId);
+    const url = imageUrl || ((node?.data as any)?.imageUrl as string | undefined);
+    if (!url || url.startsWith('blob:')) return null;
+    const patch = (data: Record<string, unknown>) =>
+      setNodes(prev => prev.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n)));
+    patch({ dnaStatus: 'analyzing', dnaError: undefined });
+    try {
+      const proj = activeProject || (await getOrCreateProject());
+      if (!proj) throw new Error('无法初始化项目容器');
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch(`/api/projects/${proj.id}/product-dna/extract`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ ...(/^https?:\/\//i.test(url) ? { images: [url] } : { imageBase64List: [url] }), persist: false })
+      });
+      const data = await parseJsonResponse<{ success?: boolean; productDna?: ProductVisualDNA; error?: string; message?: string }>(res);
+      if (!data.success || !data.productDna) throw new Error(data.error || data.message || '分析服务未返回有效 DNA');
+      hasUserMutationRef.current = true;
+      patch({
+        dna: data.productDna,
+        dnaStatus: 'completed',
+        dnaAnalyzedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+      return data.productDna;
+    } catch (err: any) {
+      patch({ dnaStatus: 'error', dnaError: err?.message || 'DNA 提取失败' });
+      return null;
+    }
+  };
+
   // 非主产品图节点：上传的图只进这个节点（先传到存储拿地址，避免草稿里塞大图）
   const handleUploadToProductNode = async (nodeId: string, file: File) => {
     if (!file.type.startsWith('image/')) return;
@@ -3023,7 +3117,7 @@ export function useCreativeCanvasWorkspace(
     addUserMessage(`新增产品图：${file.name}`, [URL.createObjectURL(file)]);
     const patch = (data: Record<string, unknown>) =>
       setNodes(prev => prev.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n)));
-    patch({ status: 'uploading', fileName: file.name, errorMsg: undefined });
+    patch({ status: 'uploading', fileName: file.name, errorMsg: undefined, dna: undefined, dnaStatus: undefined, dnaError: undefined });
     try {
       // 先压缩，尺寸和大小都按实际上传的文件记
       file = await compressImageForUpload(file).catch(() => file);
@@ -3071,6 +3165,8 @@ export function useCreativeCanvasWorkspace(
         status: 'completed',
         uploadedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       });
+      // 和主产品图一样，上传后自动提取这张图自己的 DNA（企划选中它时使用）
+      void extractProductNodeDna(nodeId, url);
     } catch (err: any) {
       patch({ status: 'error', errorMsg: err?.message || '上传失败' });
     }
@@ -3164,7 +3260,7 @@ export function useCreativeCanvasWorkspace(
     setNodes(prev =>
       prev.map(n =>
         n.id === nodeId
-          ? { ...n, data: { ...n.data, imageUrl: '', fileName: undefined, fileSize: undefined, dimensions: undefined, status: 'idle', uploadedAt: undefined } }
+          ? { ...n, data: { ...n.data, imageUrl: '', fileName: undefined, fileSize: undefined, dimensions: undefined, status: 'idle', uploadedAt: undefined, dna: undefined, dnaStatus: undefined, dnaError: undefined } }
           : n
       )
     );
@@ -5160,6 +5256,7 @@ export function useCreativeCanvasWorkspace(
     toggleGroupFrameLock,
     ungroupFrame,
     handleUploadToProductNode,
+    extractProductNodeDna,
     handleSetDetailImage,
     handleRemoveDetailImage,
     handleSetDetailSlots,
@@ -5177,6 +5274,16 @@ export function useCreativeCanvasWorkspace(
   const nodeActionsRef = useRef(nodeActions);
   nodeActionsRef.current = nodeActions;
 
+  // 企划配置面板显示的企划对象：非主产品图显示文件名；画布只有一张产品图时不显示
+  const planProductLabel = useMemo(() => {
+    if (productNodeCountForLabel(nodes) <= 1) return null;
+    const n = planProductNodeId ? nodes.find(x => x.id === planProductNodeId) : null;
+    if (n && (n.data as any)?.imageUrl && !isMainProductNodeId(n.id)) return String((n.data as any)?.fileName || '所选产品图');
+    return '主产品图';
+  }, [nodes, planProductNodeId]);
+
+  // 有图的产品节点数（数字不变时不触发节点重新挂回调）
+  const productNodeCount = useMemo(() => productNodeCountForLabel(nodes), [nodes]);
   const attachNodeHandlers = useCallback(
     (nodeList: Node[]): Node[] => {
       return nodeList.map(node => {
@@ -5278,11 +5385,17 @@ export function useCreativeCanvasWorkspace(
               if (data.status === 'idle' || !data.status) data.status = 'completed';
             }
           } else {
-            // 其他产品图：图只进这个节点，不替换主产品图、不重提 DNA
+            // 其他产品图：图只进这个节点，不替换主产品图；DNA 也只存在这个节点上（选中它做企划时使用）
             data.onUpload = (f: File) => nodeActionsRef.current.handleUploadToProductNode(node.id, f);
             data.onRemove = () => nodeActionsRef.current.handleClearProductNode(node.id);
-            data.onReanalyze = undefined;
+            data.onReanalyze = () => void nodeActionsRef.current.extractProductNodeDna(node.id);
           }
+          // 画布上有多张产品图时才标出企划对象
+          const productCount = productNodeCount;
+          data.isMainProduct = isMainProductNodeId(node.id);
+          data.isPlanTarget =
+            productCount > 1 &&
+            (isMainProductNodeId(node.id) ? !resolvePlanProductNode(planProductNodeId) : planProductNodeId === node.id);
           // 每张产品图各自生成模板海报（可同时进行）
           data.onTemplatePoster = () => nodeActionsRef.current.handleGenerateTemplatePoster({ nodeId: node.id });
           data.templatePosterRunning = templatePosterRunningIds.includes(node.id);
@@ -5327,7 +5440,9 @@ export function useCreativeCanvasWorkspace(
       activeDna,
       uploadedImageUrl,
       uploadedBase64,
-      templatePosterRunningIds
+      templatePosterRunningIds,
+      planProductNodeId,
+      productNodeCount
     ]
   );
 
@@ -6873,6 +6988,7 @@ export function useCreativeCanvasWorkspace(
     planTargetAudience,
     setPlanTargetAudience,
     planScreenCount,
+    planProductLabel,
     setPlanScreenCount,
     planAspectRatio,
     setPlanAspectRatio,

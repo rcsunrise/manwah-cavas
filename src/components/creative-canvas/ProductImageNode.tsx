@@ -199,7 +199,7 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
           </div>
 
           {nodeData?.imageUrl ? (
-            nodeData.status === 'analyzing' ? (
+            nodeData.status === 'analyzing' || nodeData.dnaStatus === 'analyzing' ? (
               <span className="flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-medium border border-amber-200 animate-pulse">
                 <Loader2 className="w-3 h-3 text-amber-600 animate-spin" /> DNA分析中
               </span>
@@ -304,6 +304,31 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
               <Sparkles className="w-3 h-3" />
               <span>上传后自动提取立体 DNA</span>
             </div>
+          </div>
+        )}
+
+        {/* 非主产品图自己的 DNA，以及是否为当前企划对象 */}
+        {(nodeData?.dnaStatus || nodeData?.isPlanTarget) && nodeData?.imageUrl && (
+          <div className="flex items-center justify-between gap-2 mb-3 px-2.5 py-1.5 rounded-lg bg-[#F9F5EF] border border-[#E5E0D8]/70 text-[10px]">
+            <span className="min-w-0 truncate text-stone-600">
+              {nodeData.dnaStatus === 'analyzing' ? (
+                <span className="text-amber-700">DNA 提取中…</span>
+              ) : nodeData.dnaStatus === 'error' ? (
+                <span className="text-rose-600" title={nodeData.dnaError || ''}>DNA 提取失败，点“重新分析”重试</span>
+              ) : nodeData.dna ? (
+                <>
+                  <span className="font-bold text-[#8C6F43]">DNA</span>{' '}
+                  {[nodeData.dna.primaryColor, nodeData.dna.subcategory || nodeData.dna.category].filter(Boolean).join(' · ')}
+                </>
+              ) : (
+                <span className="text-stone-400">{nodeData.isMainProduct ? '主产品 · DNA 见 DNA 节点' : '生成企划时自动提取 DNA'}</span>
+              )}
+            </span>
+            {nodeData.isPlanTarget && (
+              <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#B28C5A] text-white font-bold" title="企划配置里生成企划方案时使用这张产品图">
+                企划对象
+              </span>
+            )}
           </div>
         )}
 

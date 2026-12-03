@@ -530,6 +530,8 @@ router.post('/:projectId/product-dna/extract', async (req: AuthenticatedRequest,
     const userId = rawUserId && isValidUuid(rawUserId) ? rawUserId : '00000000-0000-0000-0000-000000000001';
     const projectId = String(req.params.projectId);
     const { images = [], imageBase64List = [] } = req.body;
+    // persist: false —— 画布上非主产品图各自的 DNA：只返回结果，不覆盖项目（主产品）DNA
+    const persistToProject = req.body?.persist !== false;
 
     const assets = await lookupProjectAssets(projectId);
     const projectImages = imageBase64List.length > 0 ? imageBase64List : (images.length > 0 ? images : assets.map(a => a.storage_path).filter(Boolean));
@@ -718,8 +720,10 @@ router.post('/:projectId/product-dna/extract', async (req: AuthenticatedRequest,
       updated_at: new Date().toISOString()
     };
 
-    inMemoryDna.set(projectId, productDna);
-    persistProjectData(projectId);
+    if (persistToProject) {
+      inMemoryDna.set(projectId, productDna);
+      persistProjectData(projectId);
+    }
 
     return res.json({
       success: true,

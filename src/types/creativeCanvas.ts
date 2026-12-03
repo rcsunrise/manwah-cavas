@@ -305,6 +305,14 @@ export interface ProductImageNodeData extends Record<string, unknown> {
   dimensions?: { width: number; height: number };
   status?: 'idle' | 'uploading' | 'analyzing' | 'completed' | 'error';
   errorMsg?: string;
+  /** 非主产品图自己的 DNA（主产品的 DNA 在 DNA 节点上） */
+  dna?: import('../types').ProductVisualDNA;
+  dnaStatus?: 'analyzing' | 'completed' | 'error';
+  dnaError?: string;
+  dnaAnalyzedAt?: string;
+  /** 当前企划配置面板生成企划时用的就是这张产品图 */
+  isPlanTarget?: boolean;
+  isMainProduct?: boolean;
   onReanalyze?: () => void;
   onUpload?: (file: File) => void;
   onRemove?: () => void;

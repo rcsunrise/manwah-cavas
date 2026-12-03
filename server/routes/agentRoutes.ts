@@ -30,7 +30,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
-async function resolveDnaForRunAsync(projectId: string, reqBodyDna?: any): Promise<ProductVisualDNA | null> {
+/** cacheToProject: false 时（企划用的是非主产品图自己的 DNA）不写回项目 DNA 缓存，免得覆盖主产品 DNA */
+async function resolveDnaForRunAsync(projectId: string, reqBodyDna?: any, cacheToProject = true): Promise<ProductVisualDNA | null> {
   if (reqBodyDna && typeof reqBodyDna === 'object') {
     const primaryColor = reqBodyDna.primaryColor || reqBodyDna.appearance?.primaryColor || '';
     if (primaryColor || reqBodyDna.category || reqBodyDna.materials?.length) {
@@ -47,7 +48,7 @@ async function resolveDnaForRunAsync(projectId: string, reqBodyDna?: any): Promi
         functionalFeatures: Array.isArray(reqBodyDna.functionalFeatures) ? reqBodyDna.functionalFeatures : [],
         lockedFeatures: Array.isArray(reqBodyDna.lockedFeatures) ? reqBodyDna.lockedFeatures : []
       };
-      if (projectId) {
+      if (projectId && cacheToProject) {
         inMemoryDna.set(projectId, formattedDna);
       }
       return formattedDna;
@@ -345,7 +346,10 @@ router.post('/:runId/generate-plan', async (req: AuthenticatedRequest, res: Resp
     const { ai, config: providerConfig, isValidKey } = await createServerGenAI(user.id);
 
     // Fetch Product DNA dynamically from body, memory, disk, or DB
-    const dna = await resolveDnaForRunAsync(run.projectId, req.body.dna);
+    // dnaProductNodeId：企划对象是画布上的非主产品图，DNA 只用于本次企划
+    const dnaProductNodeId = typeof req.body.dnaProductNodeId === 'string' ? req.body.dnaProductNodeId : '';
+    const dna = await resolveDnaForRunAsync(run.projectId, req.body.dna, !dnaProductNodeId);
+    run.productNodeId = dnaProductNodeId || undefined;
 
     let parsedPlan: any = null;
     let selectedModel: ReturnType<typeof resolveAgentModel>;
@@ -806,7 +810,7 @@ router.post('/:runId/screens/:screenIndex/replan', async (req: AuthenticatedRequ
     const user = req.user!;
     const { ai, isValidKey } = await createServerGenAI(user.id);
 
-    const dna = await resolveDnaForRunAsync(run.projectId, req.body.dna);
+    const dna = await resolveDnaForRunAsync(run.projectId, req.body.dna, typeof req.body.dnaProductNodeId !== 'string');
 
     let updatedScreen: any = null;
 

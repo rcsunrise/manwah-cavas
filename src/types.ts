@@ -327,6 +327,8 @@ export interface AgentRun {
     usage?: Record<string, unknown> | null;
   };
   dna?: ProductVisualDNA;
+  /** 企划对象是画布上的非主产品图节点时记下它的 id（主产品为空） */
+  productNodeId?: string;
   errorMessage?: string;
   createdAt: string;
   updatedAt: string;
