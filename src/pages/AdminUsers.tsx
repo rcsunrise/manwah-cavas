@@ -6,6 +6,25 @@ import { useNavigate } from 'react-router-dom';
 import { ApiStatusChecker } from '../components/ApiStatusChecker';
 import AdminHeader from '../components/AdminHeader';
 
+// profiles 表前端无 UPDATE 权限，管理操作统一走 /api/admin（服务端 service role）
+async function adminRequest(path: string, method: string, body: unknown) {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const response = await fetch(`/api/admin${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${sessionData?.session?.access_token}`
+    },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const isJson = response.headers.get('content-type')?.includes('application/json');
+  const data = isJson ? await response.json() : null;
+  if (!response.ok) {
+    throw new Error(data?.error?.message || (typeof data?.error === 'string' ? data.error : '') || data?.message || `服务器错误 (状态码: ${response.status})`);
+  }
+  return data;
+}
+
 const DeleteUserModal = ({ user, onClose, onUpdate }: { 
   user: any, 
   onClose: () => void,
@@ -233,21 +252,14 @@ const AdjustQuotaModal = ({ user, onClose, onUpdate, systemBalance }: {
     setLoading(true);
     try {
       // Use direct update as fallback if RPC increment_quota is not available
-      const currentQuota = user.quota_limit || 0;
-      const newQuota = Math.max(0, currentQuota + amount);
-      const { error } = await supabase
-        .from('profiles')
-        .update({ quota_limit: newQuota })
-        .eq('id', user.id);
-
-      if (error) throw error;
+      await adminRequest(`/users/${user.id}`, 'PATCH', { quota_delta: amount });
       
       alert(`已成功为 ${user.username || user.employee_id} 调整 ${amount.toLocaleString()} 额度`);
       onUpdate();
       onClose();
     } catch (err) {
       console.error(err);
-      alert("额度分配失败，请检查网络或权限");
+      alert("额度分配失败: " + ((err as any)?.message || "请检查网络或权限"));
     } finally {
       setLoading(false);
     }
@@ -315,6 +327,18 @@ const AdjustQuotaModal = ({ user, onClose, onUpdate, systemBalance }: {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 
+// 封禁状态存在 Supabase Auth（banned_until），不在 profiles 表里
+async function withBanStatus(profiles: any[]) {
+  let banned = new Set<string>();
+  try {
+    const res = await adminRequest('/users/banned', 'GET', undefined);
+    banned = new Set(res?.userIds || []);
+  } catch (err) {
+    console.warn('[AdminUsers] 读取封禁状态失败', err);
+  }
+  return profiles.map((p) => ({ ...p, is_active: !banned.has(p.id) }));
+}
+
 export const fetchAdminUsers = async () => {
   const { data: sessionData } = await supabase.auth.getSession();
   const session = sessionData?.session;
@@ -362,7 +386,7 @@ export const fetchAdminUsers = async () => {
 
   return {
     currentUser: profile,
-    users: profiles || [],
+    users: await withBanStatus(profiles || []),
     departments: depts || [],
     systemBalance: totalRecharge - totalConsumed
   };
@@ -491,18 +515,10 @@ export default function AdminUsers() {
     
     setIsBatchUpdating(true);
     try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ dept_id: targetDeptId })
-        .in('id', selectedUserIds);
-
-      if (error) {
-        throw error;
-      } else {
-        alert(`已成功将 ${selectedUserIds.length} 名员工分配至新部门`);
-        setSelectedUserIds([]);
-        refetch();
-      }
+      await adminRequest('/users/batch-dept', 'POST', { userIds: selectedUserIds, dept_id: targetDeptId });
+      alert(`已成功将 ${selectedUserIds.length} 名员工分配至新部门`);
+      setSelectedUserIds([]);
+      refetch();
     } catch (err: any) {
       if (err.message === 'Failed to fetch' || err.message?.includes('fetch') || err.message?.toLowerCase().includes('network')) {
         alert("批量调整部门失败: 网络连接异常或服务器正在重启，请刷新重试。");
@@ -528,13 +544,9 @@ export default function AdminUsers() {
     );
   };
 
-  const handleUpdateSingleDept = async (userId: string, newDeptId: string) => {
+  const handleUpdateSingleDept = async (userId: string, newDeptId: string | null) => {
     try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ dept_id: newDeptId })
-        .eq('id', userId);
-      if (error) throw error;
+      await adminRequest(`/users/${userId}`, 'PATCH', { dept_id: newDeptId || null });
       refetch();
     } catch (err: any) {
       alert('更新部门失败: ' + err.message);
@@ -542,12 +554,12 @@ export default function AdminUsers() {
   };
 
   const handleToggleUserStatus = async (userId: string, currentStatus: boolean) => {
+    if (currentStatus) {
+      const ok = await confirmDialog('封禁后该账号立即无法登录和使用（已登录的页面最多 1 分钟内失效），可随时解封。确认封禁？', { title: '封禁账号', confirmText: '确认封禁' });
+      if (!ok) return;
+    }
     try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ is_active: !currentStatus })
-        .eq('id', userId);
-      if (error) throw error;
+      await adminRequest(`/users/${userId}`, 'PATCH', { is_active: !currentStatus });
       refetch();
     } catch(err: any) {
       alert('更新状态失败: ' + err.message);

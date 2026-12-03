@@ -63,6 +63,9 @@ async function fetchTokenUser(token: string): Promise<TokenResolution> {
   if (error) return isNetworkError(error) ? { status: 'unavailable' } : { status: 'invalid_token' };
   const user = data?.user;
   if (!user || !isValidUuid(user.id)) return { status: 'invalid_token' };
+  // 管理员封禁的账号：已签发的令牌也立即失效（缓存最多 60 秒）
+  const bannedUntil = (user as { banned_until?: string | null }).banned_until;
+  if (bannedUntil && Date.parse(bannedUntil) > Date.now()) return { status: 'invalid_token' };
 
   // 角色只认服务端 profiles 表，不接受请求头或请求体里的任何身份/角色字段
   const { data: profile, error: profileError } = await supabaseAdmin

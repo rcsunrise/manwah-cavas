@@ -232,6 +232,121 @@ router.post('/reset-password', async (req: AuthenticatedRequest, res: Response, 
   }
 });
 
+// profiles 表对 authenticated 角色没有 UPDATE 权限（防止用户自改额度），
+// 所以部门 / 启停 / 额度调整都必须走服务端 service role。
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function assertCanManage(adminUser: NonNullable<AuthenticatedRequest['user']>, userIds: string[]) {
+  if (adminUser.role !== 'dept_admin') return;
+  const { data, error } = await supabaseAdmin.from('profiles').select('id, dept_id').in('id', userIds);
+  if (error) throw new AppError(error.message, 500, 'PROFILE_LOOKUP_FAILED');
+  if (!data || data.length !== userIds.length || data.some((p) => p.dept_id !== adminUser.departmentId)) {
+    throw new AppError('Forbidden: You can only manage users in your own department.', 403, 'FORBIDDEN');
+  }
+}
+
+async function normalizeDeptId(raw: unknown): Promise<string | null> {
+  if (raw === null || raw === '' || raw === 'null' || raw === undefined) return null;
+  if (typeof raw !== 'string' || !UUID_RE.test(raw)) throw new AppError('Invalid dept_id', 400, 'BAD_REQUEST');
+  const { data } = await supabaseAdmin.from('department_configs').select('id').eq('id', raw).maybeSingle();
+  if (!data) throw new AppError('Department not found', 400, 'BAD_REQUEST');
+  return raw;
+}
+
+const BAN_FOREVER = '876000h'; // 约 100 年
+
+// 被封禁账号的 id 列表（auth.users.banned_until 在未来），部门管理员只看本部门
+router.get('/users/banned', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const adminUser = req.user!;
+    const now = Date.now();
+    const banned: string[] = [];
+    for (let page = 1; page <= 50; page++) {
+      const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) throw new AppError(error.message, 500, 'LIST_USERS_FAILED');
+      for (const u of data.users) {
+        const until = (u as { banned_until?: string | null }).banned_until;
+        if (until && Date.parse(until) > now) banned.push(u.id);
+      }
+      if (data.users.length < 1000) break;
+    }
+    let ids = banned;
+    if (adminUser.role === 'dept_admin' && ids.length > 0) {
+      const { data } = await supabaseAdmin.from('profiles').select('id').in('id', ids).eq('dept_id', adminUser.departmentId || '');
+      ids = (data || []).map((p) => p.id);
+    }
+    return res.json({ success: true, userIds: ids });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 批量调整部门（仅系统管理员）
+router.post('/users/batch-dept', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const adminUser = req.user!;
+    if (adminUser.role !== 'admin') throw new AppError('Forbidden: only admin can change departments.', 403, 'FORBIDDEN');
+    const { userIds, dept_id } = req.body || {};
+    if (!Array.isArray(userIds) || userIds.length === 0 || !userIds.every((id) => typeof id === 'string' && UUID_RE.test(id))) {
+      throw new AppError('Invalid userIds', 400, 'BAD_REQUEST');
+    }
+    const deptId = await normalizeDeptId(dept_id);
+    const { data, error } = await supabaseAdmin.from('profiles').update({ dept_id: deptId }).in('id', userIds).select('id');
+    if (error) throw new AppError(error.message, 500, 'UPDATE_FAILED');
+    return res.json({ success: true, updated: data?.length || 0 });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 单个用户：部门 / 启停 / 额度增减
+router.patch('/users/:userId', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const adminUser = req.user!;
+    const userId = String(req.params.userId);
+    if (!UUID_RE.test(userId)) throw new AppError('Invalid userId', 400, 'BAD_REQUEST');
+    await assertCanManage(adminUser, [userId]);
+
+    const body = req.body || {};
+    const patch: Record<string, unknown> = {};
+
+    if ('dept_id' in body) {
+      if (adminUser.role !== 'admin') throw new AppError('Forbidden: only admin can change departments.', 403, 'FORBIDDEN');
+      patch.dept_id = await normalizeDeptId(body.dept_id);
+    }
+    let banChange: boolean | undefined;
+    if ('is_active' in body) {
+      if (typeof body.is_active !== 'boolean') throw new AppError('Invalid is_active', 400, 'BAD_REQUEST');
+      if (!body.is_active && userId === adminUser.id) throw new AppError('不能封禁自己的账号', 400, 'BAD_REQUEST');
+      banChange = !body.is_active;
+    }
+    if ('quota_delta' in body) {
+      const delta = Number(body.quota_delta);
+      if (!Number.isFinite(delta) || !Number.isInteger(delta)) throw new AppError('Invalid quota_delta', 400, 'BAD_REQUEST');
+      const { data: target, error } = await supabaseAdmin.from('profiles').select('quota_limit').eq('id', userId).single();
+      if (error || !target) throw new AppError('User not found', 404, 'NOT_FOUND');
+      patch.quota_limit = Math.max(0, (target.quota_limit || 0) + delta);
+    }
+    if (Object.keys(patch).length === 0 && banChange === undefined) throw new AppError('Nothing to update', 400, 'BAD_REQUEST');
+
+    // 封禁用 Supabase Auth 自带的 ban：被封账号无法登录、无法刷新令牌；服务端鉴权也会拒绝（见 middleware/auth.ts）
+    if (banChange !== undefined) {
+      const { error } = await supabaseAdmin.auth.admin.updateUserById(userId, { ban_duration: banChange ? BAN_FOREVER : 'none' });
+      if (error) throw new AppError(error.message, 500, 'BAN_UPDATE_FAILED');
+    }
+
+    let data: unknown = null;
+    if (Object.keys(patch).length > 0) {
+      const result = await supabaseAdmin.from('profiles').update(patch).eq('id', userId).select('id, dept_id, quota_limit').single();
+      if (result.error) throw new AppError(result.error.message, 500, 'UPDATE_FAILED');
+      data = result.data;
+    }
+    return res.json({ success: true, user: data, ...(banChange !== undefined ? { is_active: !banChange } : {}) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // API Route for Admin to delete a user
 router.delete('/users/:userId', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
