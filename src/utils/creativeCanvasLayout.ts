@@ -71,6 +71,35 @@ export function getNodeDimensions(node: Node): { width: number; height: number }
 }
 
 /**
+ * 给新节点找一个不压住已有节点的位置：从 preferred 出发，撞到谁就挪到谁的右边（+gap），直到空出来。
+ * 九宫格分镜卡片之间只隔 380px，任务卡 / 成图若按固定偏移放会正好叠在相邻分镜卡底下。
+ */
+export function findFreeNodePosition(
+  nodes: Node[],
+  preferred: { x: number; y: number },
+  size: { width: number; height: number },
+  opts: { gap?: number; ignoreIds?: string[] } = {}
+): { x: number; y: number } {
+  const gap = opts.gap ?? 40;
+  const ignore = new Set(opts.ignoreIds || []);
+  const boxes = nodes
+    .filter(n => !ignore.has(n.id) && !n.parentId && n.type !== 'workflowStageGroupNode' && n.type !== 'stageGroupNode' && !n.hidden)
+    .map(n => {
+      const dim = getNodeDimensions(n);
+      const width = Number(n.measured?.width) || dim.width;
+      return { left: n.position.x, top: n.position.y, right: n.position.x + width, bottom: n.position.y + dim.height };
+    });
+  let x = preferred.x;
+  const y = preferred.y;
+  for (let guard = 0; guard < 500; guard++) {
+    const hit = boxes.find(b => x < b.right + gap && x + size.width + gap > b.left && y < b.bottom + gap && y + size.height + gap > b.top);
+    if (!hit) break;
+    x = hit.right + gap;
+  }
+  return { x, y };
+}
+
+/**
  * Clean & arrange canvas nodes into 3 stage groups without rectangular collisions
  */
 export function arrangeCanvasLayout(nodes: Node[], edges: Edge[]): { nodes: Node[]; edges: Edge[] } {

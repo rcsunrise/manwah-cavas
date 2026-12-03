@@ -68,3 +68,16 @@ describe('arrangeCleanTreeLayout', () => {
     expect(maxY).toBeLessThan(4200);
   });
 });
+
+describe('findFreeNodePosition', () => {
+  it('九宫格里分镜右侧被占时往右找空位，不压住相邻分镜卡', async () => {
+    const { findFreeNodePosition } = await import('../creativeCanvasLayout');
+    const scene = (id: string, x: number) =>
+      ({ id, type: 'scenePlanNode', position: { x, y: 520 }, style: { width: 340 }, measured: { width: 340, height: 420 }, data: {} }) as any;
+    const nodes = [scene('s1', 800), scene('s2', 1180), scene('s3', 1560)];
+    const pos = findFreeNodePosition(nodes, { x: 1180, y: 520 }, { width: 260, height: 250 });
+    expect(pos).toEqual({ x: 1940, y: 520 });
+    // 空位直接用首选位置
+    expect(findFreeNodePosition(nodes, { x: 800, y: 1200 }, { width: 260, height: 250 })).toEqual({ x: 800, y: 1200 });
+  });
+});

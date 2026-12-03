@@ -73,7 +73,8 @@ export function mapExistingNineGridResultToCanvasNodes(
   const startX = 800;
   const gapX = 380;
   const startY = 520;
-  const gapY = 360;
+  // 分镜卡实际高约 400–420px，360 会上下叠住；成图（约 390px 高）也排在同一行的右侧
+  const gapY = 460;
 
   screens.forEach((screen: DetailPageScreenPlan, idx: number) => {
     const col = idx % 3;

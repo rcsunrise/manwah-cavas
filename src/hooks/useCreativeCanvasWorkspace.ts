@@ -16,7 +16,7 @@ import { generateEditedImage, resolveClientImageToBase64, resolveClientImageDeta
 import { createDefaultNinePlan } from '../services/posterStudioService';
 import { canvasService } from '../services/canvasService';
 import { dbService } from '../services/dbService';
-import { arrangeCleanTreeLayout, arrangeGrid3x3Layout, arrangeSeamlessVerticalLayout } from '../utils/creativeCanvasLayout';
+import { arrangeCleanTreeLayout, arrangeGrid3x3Layout, arrangeSeamlessVerticalLayout, findFreeNodePosition } from '../utils/creativeCanvasLayout';
 import { logCanvasDiagnostic } from '../utils/canvasDiagnostic';
 import { getAuthHeaders } from '../utils/apiUtils';
 import { localAssetService } from '../services/localAssetService';
@@ -2720,10 +2720,13 @@ export function useCreativeCanvasWorkspace(
     const taskNodeId = `img-gen-task-${actualSceneNodeId}`;
     setNodes(prev => {
       const existing = prev.find(n => n.id === taskNodeId);
+      // 九宫格分镜之间只隔 380px，固定放在“分镜右侧 380”会压在相邻分镜卡底下 → 往右找空位
+      const taskPos = existing?.position ||
+        findFreeNodePosition(prev, { x: sceneNodePos.x + 380, y: sceneNodePos.y }, { width: 260, height: 250 });
       const taskNode: Node = {
         id: taskNodeId,
         type: 'imageGenerationNode',
-        position: existing?.position || { x: sceneNodePos.x + 380, y: sceneNodePos.y },
+        position: taskPos,
         data: {
           runId: currentRunId || (existingSceneNode?.data as any)?.runId,
           sceneIndex: screenIndex,
@@ -2955,16 +2958,20 @@ export function useCreativeCanvasWorkspace(
           const existingCount = sameSceneImages.length;
           const version = existingCount + 1;
 
-          let targetX = sceneNodePos.x + 780; // Default X for 1st image node (840 + 780 = 1620)
+          // 成图紧挨在任务卡右侧；同一屏已有成图就接在最右一张后面；压到别的节点就继续往右找空位
+          const taskNodeNow = prev.find(n => n.id === taskNodeId);
+          const anchorY = taskNodeNow?.position.y ?? sceneNodePos.y;
+          let targetX = taskNodeNow ? taskNodeNow.position.x + 300 : sceneNodePos.x + 780;
           if (sameSceneImages.length > 0) {
             const maxX = Math.max(...sameSceneImages.map(n => n.position.x));
-            targetX = Math.max(targetX, maxX + 380);
+            targetX = Math.max(targetX, maxX + 360);
           }
+          const imagePos = findFreeNodePosition(prev, { x: targetX, y: anchorY }, { width: 320, height: 400 });
 
           const genNode: Node = {
             id: resultNodeId,
             type: 'generatedImageNode',
-            position: { x: targetX, y: sceneNodePos.y },
+            position: imagePos,
             data: {
               sceneIndex: screenIndex,
               screenTitle: screen!.screenTitle,
@@ -6993,6 +7000,8 @@ export function useCreativeCanvasWorkspace(
     setPlanTargetAudience,
     planScreenCount,
     planProductLabel,
+    planProductNodeId,
+    setPlanProductNodeId,
     setPlanScreenCount,
     planAspectRatio,
     setPlanAspectRatio,
@@ -7000,8 +7009,6 @@ export function useCreativeCanvasWorkspace(
     setStyleRefImages,
     refDocName,
     setRefDocName,
-    planProductNodeId,
-    setPlanProductNodeId,
     refDocText,
     setRefDocText,
     planEnableSearch,
