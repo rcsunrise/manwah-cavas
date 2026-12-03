@@ -106,6 +106,9 @@ interface AgentPanelProps {
   planScreenCount?: number;
   /** 企划对象（画布上有多张产品图时）：主产品图 / 所选产品图文件名 */
   planProductLabel?: string | null;
+  /** 企划对象是非主产品图时它的节点 id（null = 主产品图） */
+  planProductNodeId?: string | null;
+  onResetPlanProduct?: () => void;
   setPlanScreenCount?: (count: number) => void;
   planAspectRatio?: string;
   setPlanAspectRatio?: (ratio: string) => void;
@@ -490,6 +493,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   setPlanTargetAudience,
   planScreenCount,
   planProductLabel,
+  planProductNodeId,
+  onResetPlanProduct,
   setPlanScreenCount,
   planAspectRatio,
   setPlanAspectRatio,
@@ -1775,7 +1780,53 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
 
             {/* Product Photo Upload & DNA Card */}
             {(() => {
-              const imgNode = nodes?.find(n => n.id === 'img-node-1' || n.type === 'productImageNode' || n.type === 'productImage');
+              // 企划对象是画布上的非主产品图时，卡片显示那张图和它自己的 DNA，避免看着主产品图做别的产品的企划
+              const targetNode = planProductNodeId ? nodes?.find(n => n.id === planProductNodeId && n.data?.imageUrl) : undefined;
+              if (targetNode) {
+                const tData: any = targetNode.data || {};
+                const tDna: any = tData.dna;
+                const dnaBadge = tData.dnaStatus === 'analyzing'
+                  ? { text: 'DNA 提取中', cls: 'text-amber-700 bg-amber-50 border-amber-200' }
+                  : tData.dnaStatus === 'error'
+                    ? { text: 'DNA 提取失败', cls: 'text-rose-600 bg-rose-50 border-rose-200' }
+                    : tDna
+                      ? { text: '独立 DNA', cls: 'text-emerald-600 bg-emerald-50 border-emerald-200' }
+                      : { text: '生成时自动提取 DNA', cls: 'text-stone-500 bg-stone-50 border-stone-200' };
+                return (
+                  <div className="p-3 bg-white rounded-2xl border-2 border-[#B28C5A]/60 shadow-sm space-y-2.5">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#2C2A29]">
+                      <span className="flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#B28C5A]" />
+                        企划产品：画布上选中的产品图
+                      </span>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-md border font-mono ${dnaBadge.cls}`}>{dnaBadge.text}</span>
+                    </div>
+                    <div className="relative w-full h-32 bg-stone-100 rounded-xl overflow-hidden border border-[#E5E0D8] flex items-center justify-center">
+                      <img src={tData.imageUrl as string} alt={tData.fileName || '产品图'} className="w-full h-full object-contain p-2" />
+                    </div>
+                    {tDna && (
+                      <div className="text-[10px] text-stone-600 leading-relaxed line-clamp-2">
+                        <span className="font-bold text-[#8C6F43]">DNA</span>{' '}
+                        {[tDna.primaryColor, tDna.subcategory || tDna.category, Array.isArray(tDna.materials) ? tDna.materials.slice(0, 2).join('、') : '']
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-stone-500 pt-1">
+                      <span className="truncate font-mono">{tData.fileName || '产品图'}</span>
+                      {onResetPlanProduct && (
+                        <button type="button" onClick={onResetPlanProduct} className="shrink-0 text-[#B28C5A] hover:underline font-bold">
+                          改用主产品图
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              const imgNode =
+                nodes?.find(n => n.id === 'img-node-1' || n.id === 'product-image-node-1') ||
+                nodes?.find(n => n.type === 'productImageNode' || n.type === 'productImage');
               const hasImage = !!imgNode?.data?.imageUrl;
               const imageUrl = imgNode?.data?.imageUrl as string;
               const fileName = (imgNode?.data?.fileName as string) || 'product_photo.jpg';
@@ -1786,7 +1837,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                     <div className="flex items-center justify-between text-xs font-bold text-[#2C2A29]">
                       <span className="flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                        产品主角图已接入
+                        {planProductLabel ? '企划产品：主产品图' : '产品主角图已接入'}
                       </span>
                       <span className="text-[10px] text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 font-mono">
                         DNA 已同步
@@ -1807,6 +1858,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                       </div>
                     </div>
 
+                    {activeDna && (
+                      <div className="text-[10px] text-stone-600 leading-relaxed line-clamp-2">
+                        <span className="font-bold text-[#8C6F43]">DNA</span>{' '}
+                        {[activeDna.primaryColor, activeDna.subcategory || activeDna.category, Array.isArray(activeDna.materials) ? activeDna.materials.slice(0, 2).join('、') : '']
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    )}
                     <div className="flex items-center justify-between text-[10px] text-stone-500 pt-1">
                       <span className="truncate max-w-[180px] font-mono">{fileName}</span>
                       <button

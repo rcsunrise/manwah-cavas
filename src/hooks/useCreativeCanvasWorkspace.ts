@@ -3364,8 +3364,13 @@ export function useCreativeCanvasWorkspace(
     }
 
     const currentRun = agentRunRef.current || agentRun;
-    // DNA 只属于主产品图；其他产品图以图片为准
-    const dna = isMainProductNodeId(productKey) ? activeDnaRef.current || activeDna || currentRun?.dna : undefined;
+    const isMainProduct = isMainProductNodeId(productKey);
+    // 主产品图用项目 DNA；其他产品图用节点上自己提取的 DNA（还没提取就以图片为准）
+    const dna = isMainProduct
+      ? activeDnaRef.current || activeDna || currentRun?.dna
+      : ((productNode?.data as any)?.dna as ProductVisualDNA | undefined) || undefined;
+    // 当前企划是不是给这张产品图做的（企划记了 productNodeId 就是那张，没记就是主产品图）
+    const ownsCurrentPlan = isMainProduct ? !currentRun?.productNodeId : currentRun?.productNodeId === productKey;
     // 这张产品图已出过的海报：新海报避开它们的命名与场景（旧版没记录产品的海报，按连线归属）
     const used = currentNodes
       .filter(n => (n.data as any)?.templatePoster?.concept?.name)
@@ -3378,10 +3383,9 @@ export function useCreativeCanvasWorkspace(
         const c = (n.data as any).templatePoster.concept;
         return { name: c.name, idea: c.idea, sceneDirection: c.sceneDirection, angle: c.angle, tableStyle: c.tableStyle, sellingPoint: c.sellingPoint, keyElements: c.keyElements };
       });
-    // 企划也只属于主产品图
-    const isMainProduct = isMainProductNodeId(productKey);
-    const screen = isMainProduct && params?.screenIndex ? currentRun?.plan?.screens?.find(s => s.screenIndex === params.screenIndex) : undefined;
-    const planContext = !isMainProduct ? '' : [
+    // 企划内容只给它所属的那张产品图用
+    const screen = ownsCurrentPlan && params?.screenIndex ? currentRun?.plan?.screens?.find(s => s.screenIndex === params.screenIndex) : undefined;
+    const planContext = !ownsCurrentPlan ? '' : [
       currentRun?.plan?.themeTitle ? `企划主题：${currentRun.plan.themeTitle}` : '',
       currentRun?.plan?.targetAudience ? `目标客群：${currentRun.plan.targetAudience}` : '',
       screen?.coreSellingPoint ? `本屏卖点：${screen.coreSellingPoint}` : ''
@@ -6996,6 +7000,8 @@ export function useCreativeCanvasWorkspace(
     setStyleRefImages,
     refDocName,
     setRefDocName,
+    planProductNodeId,
+    setPlanProductNodeId,
     refDocText,
     setRefDocText,
     planEnableSearch,

@@ -163,6 +163,8 @@ export default function CreativeCanvasPage() {
     setPlanTargetAudience,
     planScreenCount,
     planProductLabel,
+    planProductNodeId,
+    setPlanProductNodeId,
     setPlanScreenCount,
     planAspectRatio,
     setPlanAspectRatio,
@@ -1007,6 +1009,8 @@ export default function CreativeCanvasPage() {
             setPlanTargetAudience={setPlanTargetAudience}
             planScreenCount={planScreenCount}
             planProductLabel={planProductLabel}
+            planProductNodeId={planProductNodeId}
+            onResetPlanProduct={() => setPlanProductNodeId(null)}
             setPlanScreenCount={setPlanScreenCount}
             planAspectRatio={planAspectRatio}
             setPlanAspectRatio={setPlanAspectRatio}
