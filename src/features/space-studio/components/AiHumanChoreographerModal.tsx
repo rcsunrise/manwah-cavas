@@ -39,7 +39,7 @@ import {
 export const CHOREOGRAPHY_MODELS = [
   {
     id: 'gemini-3.6-flash',
-    name: 'Gemini 3.6 Flash',
+    name: 'Gemini 3 Flash',
     badge: '默认推荐 · 最快',
     tag: '⚡ 默认',
     description: '识别人物身份、座位、手持物和视线互动，返回最快'

@@ -639,7 +639,7 @@ router.post('/:projectId/product-dna/extract', async (req: AuthenticatedRequest,
           });
         }
 
-        // gemini-3.6-flash 不可用时，createServerGenAI 会按 TEXT_MODEL_CHAIN 自动换 gpt-6.1-sol / gemini-4-argon
+        // gemini-3.6-flash 不可用时，createServerGenAI 会按 TEXT_MODEL_CHAIN 自动换可用模型
         const visionCandidateModels = ['gemini-3.6-flash'];
 
         let lastVisionError: any = null;

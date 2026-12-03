@@ -1692,7 +1692,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           >
             <option value="gpt-6">👑 GPT-6 Astra</option>
             <option value="gpt-6.1-sol">🧠 GPT-6.1 Sol</option>
-            <option value="gemini-3.6-flash">⚡ Gemini 3.6 Flash</option>
+            <option value="gemini-3.6-flash">⚡ Gemini 3 Flash</option>
           </select>
 
           {conversationsList.length > 0 && onSelectConversation && (
@@ -2391,7 +2391,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                     >
                       <option value="gpt-6">GPT-6（旗舰全模态 Astra·最强全案企划）</option>
                       <option value="gpt-6.1-sol">GPT-6.1 Sol（推理强·速度快）</option>
-                      <option value="gemini-3.6-flash">Gemini 3.6 Flash（最快·看图准）</option>
+                      <option value="gemini-3.6-flash">Gemini 3 Flash（最快·看图准）</option>
                     </select>
                   </label>
                   <label className="space-y-1">

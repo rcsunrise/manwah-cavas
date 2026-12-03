@@ -42,9 +42,9 @@ export const AGENT_MODEL_REGISTRY: AgentModelCapability[] = [
   {
     id: 'gemini-3.6-flash',
     displayName: 'Gemini 3.6 Flash',
-    upstreamModel: 'gemini-3.6-flash',
+    upstreamModel: 'gemini-3-flash-preview',
     providerGroup: 'google_default',
-    // 路由平台只开通了 3.6；旧的 3.7 / 3.8 / 2.5 选项（已存的偏好、历史请求）都按别名落到这里
+    // 路由平台 2026-12 起只剩 gemini-3-flash-preview（3.6 已下架）；旧的 3.7 / 3.8 / 2.5 选项（已存的偏好、历史请求）都按别名落到这里
     aliases: [
       'google/gemini-3.6-flash',
       'gemini-3.7-flash', 'gemini-3.7-flash-thinking', 'google/gemini-3.7-flash', 'google/gemini-3.7-flash-thinking',

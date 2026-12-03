@@ -140,7 +140,10 @@ export function buildAgentResponsesPayload(input: AgentResponsesPayloadInput): R
     instructions: input.instructions,
     store: true,
     reasoning: { effort: reasoningEffort },
-    max_output_tokens: input.maxOutputTokens ?? 12000
+    max_output_tokens: input.maxOutputTokens ?? 12000,
+    // 路由网关（TianToken）会在 60 秒没有任何数据时断开非流式请求（实测 2026-12-03：UND_ERR_SOCKET other side closed），
+    // 12 屏企划这类长推理必然超过 60 秒，所以一律流式请求，服务端收完再拼成完整响应
+    stream: true
   };
 
   if (previousResponseId) payload.previous_response_id = previousResponseId;
@@ -265,11 +268,17 @@ export async function createAgentResponse(
   }
 
   const requestId = response.headers.get('x-request-id') || undefined;
-  const rawText = await response.text();
+  let rawText: string;
+  try {
+    rawText = await response.text();
+  } catch (error: any) {
+    throw new AgentResponsesError('Responses Provider 流式响应中断。', 'PROVIDER_NETWORK_ERROR', 502, true, requestId);
+  }
   let raw: any = {};
   try {
-    raw = rawText ? JSON.parse(rawText) : {};
-  } catch {
+    raw = rawText ? (isEventStream(response, rawText) ? parseResponsesEventStream(rawText) : JSON.parse(rawText)) : {};
+  } catch (parseError) {
+    if (parseError instanceof AgentResponsesError) throw parseError;
     console.warn('[AgentResponses] /v1/responses 返回非 JSON，尝试同路由 /v1/chat/completions 回退...');
     try {
       return await callChatCompletionsFallback(config, input, fetchImpl);
@@ -335,6 +344,54 @@ export async function createAgentResponse(
     );
   }
   return normalizeAgentResponse(raw);
+}
+
+function isEventStream(response: globalThis.Response, rawText: string): boolean {
+  if ((response.headers.get('content-type') || '').includes('text/event-stream')) return true;
+  return /^\s*(event|data):/.test(rawText);
+}
+
+/**
+ * 把 Responses API 的 SSE 流还原成非流式时的响应对象：取 response.completed / incomplete / failed 事件里的 response；
+ * 流里报 error 事件就抛错；万一没有终止事件，用已收到的文本拼一个 incomplete 响应。
+ */
+export function parseResponsesEventStream(rawText: string): Record<string, any> {
+  let finalResponse: Record<string, any> | null = null;
+  let lastResponse: Record<string, any> | null = null;
+  const doneTexts: string[] = [];
+  let deltaText = '';
+  for (const block of rawText.split(/\r?\n\r?\n/)) {
+    const data = block
+      .split(/\r?\n/)
+      .filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).replace(/^ /, ''))
+      .join('\n')
+      .trim();
+    if (!data || data === '[DONE]') continue;
+    let event: any;
+    try {
+      event = JSON.parse(data);
+    } catch {
+      continue;
+    }
+    const type = String(event?.type || '');
+    if (event?.response && typeof event.response === 'object') lastResponse = event.response;
+    if (type === 'response.completed' || type === 'response.incomplete' || type === 'response.failed') {
+      finalResponse = event.response;
+    } else if (type === 'error' || type === 'response.error') {
+      const err = event.error || event;
+      throw new AgentResponsesError(err?.message || 'Responses Provider 流式响应报错。', err?.code || 'PROVIDER_ERROR', 502, true);
+    } else if (type === 'response.output_text.done' && typeof event.text === 'string') {
+      doneTexts.push(event.text);
+    } else if (type === 'response.output_text.delta' && typeof event.delta === 'string') {
+      deltaText += event.delta;
+    }
+  }
+  if (finalResponse) return finalResponse;
+  if (lastResponse?.id) {
+    return { ...lastResponse, status: 'incomplete', output_text: doneTexts.join('') || deltaText, incomplete_details: { reason: 'stream_ended_early' } };
+  }
+  throw new AgentResponsesError('Responses Provider 流式响应缺少结束事件。', 'INVALID_PROVIDER_RESPONSE', 502, true);
 }
 
 async function callChatCompletionsFallback(

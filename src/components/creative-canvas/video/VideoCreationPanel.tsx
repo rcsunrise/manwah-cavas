@@ -95,7 +95,7 @@ const SHOT_TYPE_LABELS: Record<VideoShotType, string> = {
 };
 
 const DIRECTOR_MODELS = [
-  { key: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash', desc: 'Google 多模态 · 看图准、速度最快', tag: '推荐首选' },
+  { key: 'gemini-3.6-flash', name: 'Gemini 3 Flash', desc: 'Google 多模态 · 看图准、速度最快', tag: '推荐首选' },
   { key: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', desc: 'OpenAI 新一代 · 推理强、速度快', tag: '极速出片' },
   { key: 'gpt-6-astra', name: 'GPT-6 Astra', desc: 'OpenAI 旗舰强推理 · 影视级叙事', tag: '强推理' },
   { key: 'gpt-5.6-sol', name: 'GPT-5.6 Sol', desc: 'OpenAI 旗舰基础模型 · 细节严密', tag: '稳定' },

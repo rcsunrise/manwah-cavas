@@ -56,7 +56,7 @@ export interface VisionAnalysisModelOption {
 export const VISION_ANALYSIS_MODELS: VisionAnalysisModelOption[] = [
   {
     id: 'gemini-3.6-flash',
-    name: 'Gemini 3.6 Flash',
+    name: 'Gemini 3 Flash',
     badge: '默认推荐 · 最快',
     tag: '⚡ 极速识别',
     description: '看图准、返回最快，适合日常单品录入与材质识别'
@@ -137,7 +137,7 @@ export const ProductUploadModal: React.FC<ProductUploadModalProps> = ({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [userNotes, setUserNotes] = useState<string>('');
 
-  // 视觉读数模型选择状态（默认 Gemini 3.6 Flash，记住本地偏好）
+  // 视觉读数模型选择状态（默认 Gemini 3 Flash，记住本地偏好）
   const [analysisModel, setAnalysisModel] = useState<string>(() => {
     return localStorage.getItem('manwah_truth_engine_model') || 'gemini-3.6-flash';
   });
@@ -1714,7 +1714,7 @@ interface CanvasDraftPayload {
                 type="button"
                 onClick={() => setIsModelDropdownOpen(!isModelDropdownOpen)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 transition text-xs font-bold cursor-pointer shadow-2xs"
-                title="切换视觉识别与多要素解构多模态模型 (当前默认: Gemini 3.6 Flash)"
+                title="切换视觉识别与多要素解构多模态模型 (当前默认: Gemini 3 Flash)"
               >
                 <Cpu className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span className="font-mono text-xs">{currentModelConfig.name}</span>

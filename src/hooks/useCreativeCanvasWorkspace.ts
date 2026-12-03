@@ -1726,9 +1726,9 @@ export function useCreativeCanvasWorkspace(
     setPlanError(null);
     const modelDisplayName =
       ({
-        'gemini-3.6-flash': 'Gemini 3.6 Flash',
-        'gemini-3.7-flash': 'Gemini 3.6 Flash',
-        'gemini-3.8-flash': 'Gemini 3.6 Flash',
+        'gemini-3.6-flash': 'Gemini 3 Flash',
+        'gemini-3.7-flash': 'Gemini 3 Flash',
+        'gemini-3.8-flash': 'Gemini 3 Flash',
         'gpt-6.1-sol': 'GPT-6.1 Sol',
         'gpt-6': 'GPT-6 Astra'
       } as Record<string, string>)[planAgentModel] || planAgentModel;

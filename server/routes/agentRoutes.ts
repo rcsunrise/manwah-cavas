@@ -4,7 +4,7 @@ import { supabaseAdmin } from '../../src/lib/supabase';
 import { AuthenticatedRequest, AppError } from '../types';
 import { optionalAuthenticateToken } from '../middleware/auth';
 import { AgentRun, AgentRunStatus, ALLOWED_STATUS_TRANSITIONS, DetailPagePlan, ProductVisualDNA, DetailPageRenderTask, DetailPageTaskBatch, DetailPageCanvasConfig, DetailPageExportResult, DetailPageSliceAsset } from '../../src/types';
-import { createServerGenAI } from '../utils/aiClient';
+import { createServerGenAI, generateContentStreamed } from '../utils/aiClient';
 import {
   AgentResponsesError,
   assertSafePreviousResponseId,
@@ -643,7 +643,7 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
 
           const primaryGeminiModel = selectedModel.upstreamModel && selectedModel.upstreamModel.startsWith('gemini')
             ? selectedModel.upstreamModel
-            : 'gemini-3.6-flash';
+            : TEXT_MODEL_CHAIN[0];
           const fallbackModelCandidates = Array.from(new Set([primaryGeminiModel, ...TEXT_MODEL_CHAIN]));
           const thinkingConfig = selectedEffort === 'none'
             ? undefined
@@ -669,7 +669,8 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
 
             let response: any;
             try {
-              response = await ai.models.generateContent({
+              // 流式：网关会掐断 60 秒内无数据的非流式请求，12 屏企划经常超过 60 秒；兜底顺序由本循环控制，不再嵌套兜底链
+              response = await generateContentStreamed(ai, {
                 model: candidateModel,
                 contents: [{ role: 'user', parts: candidateParts }],
                 config: {
@@ -679,13 +680,13 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
                   temperature: 0.3,
                   thinkingConfig
                 }
-              });
+              }, { chain: false });
             } catch (geminiErr: any) {
               // 如果传入的附件图片因格式异常导致 Base64 decoding failed，优雅降级为纯文本规划（保留全部 promptText 资讯）并记录告警
               if (imageParts.length > 0 && (geminiErr?.message?.includes('Base64') || geminiErr?.message?.includes('inline_data') || geminiErr?.status === 400)) {
                 console.warn(`[AgentRoutes] ${candidateModel} 风格参考图 Base64 解码异常，保留完整文本企划信息降级重试:`, geminiErr?.message);
                 try {
-                  response = await ai.models.generateContent({
+                  response = await generateContentStreamed(ai, {
                     model: candidateModel,
                     contents: [{ role: 'user', parts: [{ text: currentPromptText }] }],
                     config: {
@@ -695,7 +696,7 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
                       temperature: 0.3,
                       thinkingConfig
                     }
-                  });
+                  }, { chain: false });
                 } catch (textOnlyErr: any) {
                   lastValidationOrApiErr = textOnlyErr;
                   console.warn(`[AgentRoutes] 兜底模型 ${candidateModel} 纯文本重试失败，切换下一个模型:`, textOnlyErr?.message);

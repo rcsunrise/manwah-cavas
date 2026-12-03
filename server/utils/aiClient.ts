@@ -63,6 +63,56 @@ function wrapWithModelChain(ai: GoogleGenAI) {
   models.__chainWrapped = true;
 }
 
+/** 流式调用单个模型最长等待（长推理如 12 屏企划会超过 TEXT_MODEL_TIMEOUT_MS） */
+const STREAM_MODEL_TIMEOUT_MS = 300_000;
+
+/**
+ * 流式版 generateContent：网关会掐断 60 秒内没有数据的非流式请求，长输出必须流式。
+ * 按 TEXT_MODEL_CHAIN 逐个模型尝试（还没输出任何内容就失败才换下一个），返回拼好的文本。
+ */
+export async function generateContentStreamed(
+  ai: GoogleGenAI,
+  params: any,
+  opts: { chain?: boolean } = {}
+): Promise<{ text: string; model: string }> {
+  // chain: false —— 调用方自己按模型列表循环兜底时只试指定的这一个模型
+  const tryList = opts.chain === false ? [String(params?.model || '')] : modelsToTry(String(params?.model || ''));
+  let lastErr: any;
+  for (const model of tryList) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error(`${model} 超时 ${STREAM_MODEL_TIMEOUT_MS}ms`)), STREAM_MODEL_TIMEOUT_MS);
+    try {
+      for (let attempt = 0; ; attempt++) {
+        let text = '';
+        try {
+          const stream = await ai.models.generateContentStream({
+            ...params,
+            model,
+            config: { ...(params?.config || {}), abortSignal: controller.signal }
+          });
+          for await (const chunk of stream) {
+            if (chunk?.text) text += chunk.text;
+          }
+          return { text, model };
+        } catch (attemptErr: any) {
+          if (attempt === 0 && !text && !controller.signal.aborted && isTransientNetworkError(attemptErr)) {
+            console.warn(`[ModelChainStream] ${model} 网络断连，重试一次:`, String(attemptErr?.message || attemptErr).slice(0, 120));
+            await transientBackoff(attempt);
+            continue;
+          }
+          throw attemptErr;
+        }
+      }
+    } catch (err: any) {
+      lastErr = err;
+      console.warn(`[ModelChainStream] ${model}（请求 ${params?.model}）失败${tryList.length > 1 ? '，换下一个' : ''}:`, String(err?.message || err).slice(0, 200));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr;
+}
+
 export async function createServerGenAI(userUuid: string = 'system') {
   // 1. 优先使用来自 Supabase (department_configs / profiles) 的第三方 API 路由底座
   const config = await resolveApiConfig(userUuid);
