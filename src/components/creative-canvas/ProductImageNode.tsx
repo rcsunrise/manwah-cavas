@@ -208,6 +208,17 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
                 <CheckCircle2 className="w-3 h-3 text-emerald-500" /> 已就绪
               </span>
             )
+          ) : nodeData?.status === 'uploading' ? (
+            <span className="flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-medium border border-amber-200">
+              <Loader2 className="w-3 h-3 text-amber-600 animate-spin" /> 上传中
+            </span>
+          ) : nodeData?.status === 'error' ? (
+            <span
+              className="text-[10px] text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200 font-medium max-w-[110px] truncate"
+              title={nodeData.errorMsg || '上传失败'}
+            >
+              上传失败
+            </span>
           ) : (
             <span className="text-[10px] text-stone-400 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200 font-medium">
               待上传

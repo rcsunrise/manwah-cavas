@@ -3026,8 +3026,23 @@ export function useCreativeCanvasWorkspace(
     patch({ status: 'uploading', fileName: file.name, errorMsg: undefined });
     try {
       // 先压缩，尺寸和大小都按实际上传的文件记
-      file = await compressImageForUpload(file);
-      const url = await uploadChatImage(file);
+      file = await compressImageForUpload(file).catch(() => file);
+      let url = '';
+      try {
+        url = await uploadChatImage(file);
+      } catch (uploadErr: any) {
+        // 和细节图一样兜底：上传被拒（画布还没存到云端 / 无权访问）或网络抖动时，先把压缩图内嵌在节点里，
+        // 画布保存时服务端会把内嵌图片转存云端
+        console.warn('[ProductNode] 上传失败，先内嵌保存:', uploadErr?.message || uploadErr);
+        const compressed = file;
+        url = await new Promise<string>(resolve => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(compressed);
+        });
+        if (!url) throw uploadErr;
+      }
       // 尺寸从本地文件读：存储地址在网络抖动时可能迟迟不返回，不能让节点一直卡在上传中
       const dimensions = await new Promise<{ width: number; height: number }>(resolve => {
         const localUrl = URL.createObjectURL(file);
