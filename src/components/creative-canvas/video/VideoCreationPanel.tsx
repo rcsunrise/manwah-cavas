@@ -1,5 +1,5 @@
 // src/components/creative-canvas/video/VideoCreationPanel.tsx
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import {
   X,
   CheckCircle2,
@@ -51,6 +51,8 @@ interface VideoCreationPanelProps {
     type: string;
     title: string;
     imageUrl?: string;
+    posterImageUrl?: string;
+    posterDetails?: Array<{ title: string; desc?: string }>;
     assetVersionId?: string | null;
   } | null;
   allNodes?: any[];
@@ -136,9 +138,28 @@ function ratioToAspect(ratio: string): number {
   return w > 0 && h > 0 ? w / h : 16 / 9;
 }
 
+function formatResolutionLabel(res: string): string {
+  if (res === '2K' || res === '1080p') return `${res} 超清`;
+  if (res === '480p') return '480p 标清';
+  return `${res} 高清`;
+}
+
+function formatRatioLabel(ratio: string): string {
+  const labels: Record<string, string> = {
+    adaptive: '随底图',
+    '16:9': '16:9 横屏',
+    '9:16': '9:16 竖屏',
+    '4:3': '4:3 画报',
+    '3:4': '3:4 竖版',
+    '1:1': '1:1 方图',
+    '21:9': '21:9 宽屏'
+  };
+  return labels[ratio] || ratio;
+}
+
 /** 首帧与视频比例相差超过 25% 时，图生视频会把首帧原样放进画面并留黑边 */
 async function needsRatioKeyframe(imageUrl: string | undefined, ratio: string): Promise<boolean> {
-  if (!imageUrl) return false;
+  if (!imageUrl || ratio === 'adaptive') return false;
   const aspect = await loadImageAspect(imageUrl);
   if (!aspect) return false;
   return Math.abs(Math.log(aspect / ratioToAspect(ratio))) > Math.log(1.25);
@@ -276,6 +297,7 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
   const [selectedDirectorModel, setSelectedDirectorModel] = useState<string>('gemini-3.6-flash');
 
   // Video Synthesis Model & Settings
+  const controlIdPrefix = useId();
   const [selectedModelKey, setSelectedModelKey] = useState<string>(defaultModelKey);
   const [videoSettings, setVideoSettings] = useState<VideoSettings>({
     durationSeconds: 5,
@@ -301,6 +323,7 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
   const outlineRatioRef = useRef<string | undefined>(undefined);
   const [batchSubmitError, setBatchSubmitError] = useState<string | null>(null);
   const autoFilledTitleRef = useRef<string | null>(null);
+  const syncedPosterDetailsNodeRef = useRef<string | null>(null);
 
   // 面板状态按画布驻留：刷新页面或关闭面板后，分镜方案、尾帧、参数仍在
   // 用 state 而不是 ref 标记恢复完成：恢复出的值要到下一次渲染才生效，同一轮提交里写入会用初始值覆盖存档
@@ -448,8 +471,10 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
         return next;
       });
       setReferenceImages(prev => {
-        const exists = prev.some(img => img.url === selectedNode.imageUrl);
-        if (exists) return prev;
+        const manualItems = prev.filter(img => !img.id.startsWith('node-'));
+        if (prev[0]?.id === `node-${selectedNode.id}` && prev[0]?.url === selectedNode.imageUrl) {
+          return prev;
+        }
         return [
           {
             id: `node-${selectedNode.id}`,
@@ -457,9 +482,22 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
             title: finalTitle,
             assetVersionId: selectedNode.assetVersionId || undefined
           },
-          ...prev
+          ...manualItems.filter(img => img.url !== selectedNode.imageUrl)
         ];
       });
+
+      // 若选中的是带有底栏细节设定的海报节点，自动将海报底栏细节注入展示重点并默认勾选
+      if (selectedNode.posterDetails && selectedNode.posterDetails.length > 0 && syncedPosterDetailsNodeRef.current !== selectedNode.id) {
+        syncedPosterDetailsNodeRef.current = selectedNode.id;
+        const detailChips = selectedNode.posterDetails
+          .map(d => (d.desc ? `${d.title}（${d.desc}）` : d.title).slice(0, 26))
+          .filter(Boolean);
+        if (detailChips.length > 0) {
+          setFocusPointsList(prev => [...detailChips, ...prev.filter(p => !detailChips.includes(p))]);
+          setSelectedFocusPoints(detailChips);
+          setAiFocusPoints(detailChips);
+        }
+      }
     }
   }, [selectedNode, allNodes]);
 
@@ -526,15 +564,38 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
       : null;
   })();
 
-  // Sync video model
+  // Sync video model & normalize legacy saved resolution/ratio against active capability
   useEffect(() => {
     if (capabilities.length > 0) {
       // 当前选择不存在或令牌未开通时，回落到默认模型 / 第一个可用模型
       const usable = capabilities.filter(c => c.available !== false);
       const pool = usable.length > 0 ? usable : capabilities;
-      if (!selectedModelKey || !pool.some(c => c.key === selectedModelKey)) {
-        const nextKey = pool.some(c => c.key === defaultModelKey) ? defaultModelKey : pool[0].key;
-        setSelectedModelKey(nextKey);
+      const activeKey = !selectedModelKey || !pool.some(c => c.key === selectedModelKey)
+        ? (pool.some(c => c.key === defaultModelKey) ? defaultModelKey : pool[0].key)
+        : selectedModelKey;
+      if (activeKey !== selectedModelKey) {
+        setSelectedModelKey(activeKey);
+      }
+      const activeCap = capabilities.find(c => c.key === activeKey);
+      if (activeCap && activeCap.variants.length > 0) {
+        setVideoSettings(prev => {
+          const validResolutions = Array.from(new Set(activeCap.variants.map(v => v.resolution)));
+          const validRatios = Array.from(new Set(activeCap.variants.flatMap(v => v.ratios)));
+          let nextRes = prev.resolution;
+          if (!validResolutions.includes(nextRes)) {
+            if (activeCap.key === 'MiniMax-H3') {
+              nextRes = nextRes === '1080p' ? '2K' : '768P';
+            } else {
+              nextRes = validResolutions[0] || prev.resolution;
+            }
+          }
+          let nextRatio = prev.ratio;
+          if (validRatios.length > 0 && !validRatios.includes(nextRatio)) {
+            nextRatio = activeCap.key === 'MiniMax-H3' ? 'adaptive' : (validRatios.find(r => r !== 'adaptive') || validRatios[0]);
+          }
+          if (nextRes === prev.resolution && nextRatio === prev.ratio) return prev;
+          return { ...prev, resolution: nextRes, ratio: nextRatio };
+        });
       }
     }
   }, [capabilities, defaultModelKey, selectedModelKey]);
@@ -689,10 +750,13 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
     setCustomFocusInput('');
   };
 
-  // AI 扩写：多模态大模型看产品图，结合原始描述、展示重点、视频模型与时长改写；同时按图推荐展示重点
+  // AI 扩写：多模态大模型同时读取场景主图与海报底栏细节图/文字，融合细节画面切换与运镜改写提示词
   const handleExpandPrompt = async () => {
     if (isExpandingPrompt) return;
     const imageUrl = referenceImages[0]?.url || selectedNode?.imageUrl;
+    const isUsingSelectedNodeImage = !referenceImages[0] || referenceImages[0].id.startsWith('node-') || referenceImages[0].url === selectedNode?.imageUrl;
+    const posterImageUrl = isUsingSelectedNodeImage ? selectedNode?.posterImageUrl : undefined;
+    const posterDetails = isUsingSelectedNodeImage ? selectedNode?.posterDetails : undefined;
     const capability = capabilities.find(c => c.key === selectedModelKey) || capabilities[0];
     setIsExpandingPrompt(true);
     setExpandError(null);
@@ -704,6 +768,8 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
         productTitle: productTitle || selectedNode?.title,
         focusPoints: selectedFocusPoints,
         imageUrl,
+        posterImageUrl,
+        posterDetails,
         durationSeconds: videoSettings.durationSeconds,
         videoModelName: capability?.displayName,
         supportsLastFrame: Boolean(capability?.modes.includes('first_last_frame')),
@@ -717,9 +783,15 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
         setAiFocusPoints(fresh);
       }
       setExpandNote(
-        `已由 ${result.model} ${result.usedImage ? '看图' : '仅按文字（没有可用的产品图）'}改写` +
+        `已由 ${result.model} ${
+          result.usedPosterDetails
+            ? '锁定海报主图场景并融合底栏细节与运镜切换'
+            : result.usedImage
+            ? '看图'
+            : '仅按文字（没有可用的产品图）'
+        }改写` +
           (fresh.length > 0 && activeTab === 'product_showcase'
-            ? `，并${result.usedImage ? '按产品图' : ''}补充了 ${fresh.length} 个展示重点（✦ 标记）`
+            ? `，并补充了 ${fresh.length} 个细节重点（✦ 标记）`
             : '')
       );
     } catch (err: any) {
@@ -747,17 +819,25 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
       fallbackProductImage ||
       undefined;
     const effectiveRefs = referenceImages.length > 0 ? referenceImages : fallbackProductImage ? [fallbackProductImage] : [];
+    const isUsingSelectedNodeImage = !referenceImages[0] || referenceImages[0].id.startsWith('node-') || referenceImages[0].url === selectedNode?.imageUrl;
+    const posterImageUrl = isUsingSelectedNodeImage ? selectedNode?.posterImageUrl : undefined;
+    const posterDetails = isUsingSelectedNodeImage ? selectedNode?.posterDetails : undefined;
+    const defaultShowcaseBrief = posterDetails && posterDetails.length > 0
+      ? `以场景主图为基准实景空间，从全景推进起幅，依次切换并运镜特写展现海报底栏细节（${posterDetails.map(d => d.title).join('、')}），最后回归全景收尾`
+      : '以场景主图实景起幅推进，结合细节近景掠光运镜展现材质肌理与空间氛围';
 
     let plan: VideoDirectorPlan;
     try {
       plan = await generatePlan({
       mode: activeTab,
       style,
-      userPrompt: userPrompt.trim() || '产品全景微移，展现高端居家光影质感',
+      userPrompt: userPrompt.trim() || defaultShowcaseBrief,
       focusPoints: selectedFocusPoints,
       focusPoint: selectedFocusPoints.join('、'),
       sourceAssetVersionId: primaryImg?.assetVersionId || selectedNode?.assetVersionId,
       sourceImageUrl: primaryImg?.url,
+      posterImageUrl,
+      posterDetails,
       directorModelKey: selectedDirectorModel,
       referenceImages: effectiveRefs.map(img => ({ url: img.url, title: img.title })),
       productTitle: productTitle || selectedNode?.title,
@@ -790,16 +870,28 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
   // (submitAllRef 在 handleBatchSubmitAllShots 定义之后赋值)
 
   // Generate Static Keyframe image for single shot
-  // 生成镜头首帧：比例跟随视频比例（之前固定 16:9，竖屏视频会出现上下黑边）
+  // 生成镜头首帧：比例跟随视频比例（adaptive 时按参考图自身比例就近选标准画幅）
   const generateKeyframeFor = async (shot: { shotId: string; prompt: string }, ratio: string): Promise<string> => {
     const primaryUrl = referenceImages[0]?.url || selectedNode?.imageUrl || fallbackProductImage?.url;
+    let effectiveRatio = ratio;
+    if (effectiveRatio === 'adaptive' && primaryUrl) {
+      const aspect = await loadImageAspect(primaryUrl);
+      if (aspect) {
+        const candidates = ['16:9', '9:16', '1:1', '4:3', '3:4'];
+        effectiveRatio = candidates.reduce((best, cur) =>
+          Math.abs(Math.log(aspect / ratioToAspect(cur))) < Math.abs(Math.log(aspect / ratioToAspect(best))) ? cur : best
+        , '16:9');
+      } else {
+        effectiveRatio = '16:9';
+      }
+    }
     const res = await VideoGenerationService.generateShotKeyframe({
       canvasId,
       shotId: shot.shotId,
       prompt: shot.prompt,
       referenceImageUrl: primaryUrl,
       productTitle: productTitle || selectedNode?.title || '',
-      aspectRatio: ratio
+      aspectRatio: effectiveRatio === 'adaptive' ? '16:9' : effectiveRatio
     });
     setDirectorPlan(prev =>
       prev ? { ...prev, shots: prev.shots.map(s => (s.shotId === shot.shotId ? { ...s, keyframeImageUrl: res.keyframeUrl } : s)) } : prev
@@ -853,7 +945,10 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
     shotDurationSeconds?: number
   ) => {
     if (!selectedNode && referenceImages.length === 0 && !fallbackProductImage) return;
-    const finalPrompt = shotPrompt || userPrompt || '产品静止，镜头缓慢平移，光影自然流动';
+    const finalPrompt =
+      shotPrompt ||
+      userPrompt ||
+      '仅以场景主图（海报大图）的全画幅实景空间生成画面，产品静止，镜头缓慢平移，光影自然流动，不含海报边框、底部细节小图栏与任何文字';
     // 按构思分镜时每个镜头按自己的时长生成（就近落到模型支持的规格）
     const settings =
       style === 'outline' && shotDurationSeconds ? settingsForShot(currentCapability, videoSettings, shotDurationSeconds) : videoSettings;
@@ -1221,6 +1316,11 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
               </button>
             )}
           </div>
+          {selectedNode?.posterDetails && selectedNode.posterDetails.length > 0 && (
+            <div className="mt-1.5 text-[10px] text-purple-700 bg-purple-50/70 border border-purple-100 rounded-md px-2 py-1 leading-relaxed">
+              ✦ 已锁定海报场景主图作为视频画面，并读取底栏 {selectedNode.posterDetails.length} 项细节要求（{selectedNode.posterDetails.map(d => d.title).join(' / ')}），扩写与分镜将自动融入细节切换与运镜。
+            </div>
+          )}
         </div>
 
         {/* Product Title / DNA */}
@@ -1355,11 +1455,13 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
         {/* Video Synthesis Model and Settings (For direct or fine-tuning) */}
         <div className="space-y-3 pt-2 border-t border-neutral-100">
           <div>
-            <label className="block text-xs font-medium text-neutral-700 mb-1 flex items-center gap-1.5">
+            <label htmlFor={`${controlIdPrefix}-engine`} className="block text-xs font-medium text-neutral-700 mb-1 flex items-center gap-1.5">
               <Tv className="w-3.5 h-3.5 text-neutral-600" />
               <span>视频生成模型 (Video Engine)</span>
             </label>
             <select
+              id={`${controlIdPrefix}-engine`}
+              name="videoEngine"
               value={selectedModelKey}
               onChange={e => {
                 const newKey = e.target.value;
@@ -1367,10 +1469,16 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
                 const newCap = capabilities.find(c => c.key === newKey);
                 if (newCap && newCap.variants.length > 0) {
                   const firstVar = newCap.variants[0];
+                  const supportedRatios = Array.from(new Set(newCap.variants.flatMap(v => v.ratios)));
                   setVideoSettings(prev => ({
                     ...prev,
                     durationSeconds: firstVar.durationSeconds,
-                    resolution: firstVar.resolution
+                    resolution: firstVar.resolution,
+                    ratio: newKey === 'MiniMax-H3'
+                      ? 'adaptive'
+                      : (prev.ratio !== 'adaptive' && supportedRatios.includes(prev.ratio)
+                          ? prev.ratio
+                          : (supportedRatios.find(r => r !== 'adaptive') || firstVar.ratios[0] || '16:9'))
                   }));
                 }
               }}
@@ -1397,15 +1505,17 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="block text-[11px] text-neutral-500 mb-1">时长</label>
+              <label htmlFor={`${controlIdPrefix}-duration`} className="block text-[11px] text-neutral-500 mb-1">时长</label>
               <select
+                id={`${controlIdPrefix}-duration`}
+                name="durationSeconds"
                 value={videoSettings.durationSeconds}
                 onChange={e =>
                   setVideoSettings(prev => ({ ...prev, durationSeconds: Number(e.target.value) }))
                 }
-                className="w-full text-xs px-2.5 py-1.5 border border-neutral-200 rounded-md bg-white"
+                className="w-full text-xs px-2 py-1.5 border border-neutral-200 rounded-md bg-white"
               >
                 {(() => {
                   const durations = Array.from(
@@ -1421,13 +1531,15 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-neutral-500 mb-1">分辨率</label>
+              <label htmlFor={`${controlIdPrefix}-resolution`} className="block text-[11px] text-neutral-500 mb-1">分辨率</label>
               <select
+                id={`${controlIdPrefix}-resolution`}
+                name="resolution"
                 value={videoSettings.resolution}
                 onChange={e =>
                   setVideoSettings(prev => ({ ...prev, resolution: e.target.value }))
                 }
-                className="w-full text-xs px-2.5 py-1.5 border border-neutral-200 rounded-md bg-white"
+                className="w-full text-xs px-2 py-1.5 border border-neutral-200 rounded-md bg-white"
               >
                 {(() => {
                   const resolutions = Array.from(
@@ -1436,7 +1548,31 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
                   const validResolutions = resolutions.length > 0 ? resolutions : ['720p', '1080p'];
                   return validResolutions.map(res => (
                     <option key={res} value={res}>
-                      {res === '1080p' ? '1080p 超清' : `${res} 高清`}
+                      {formatResolutionLabel(res)}
+                    </option>
+                  ));
+                })()}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`${controlIdPrefix}-ratio`} className="block text-[11px] text-neutral-500 mb-1">画面比例</label>
+              <select
+                id={`${controlIdPrefix}-ratio`}
+                name="ratio"
+                value={videoSettings.ratio}
+                onChange={e =>
+                  setVideoSettings(prev => ({ ...prev, ratio: e.target.value }))
+                }
+                className="w-full text-xs px-2 py-1.5 border border-neutral-200 rounded-md bg-white"
+              >
+                {(() => {
+                  const ratios = Array.from(
+                    new Set((currentCapability?.variants || []).flatMap(v => v.ratios))
+                  );
+                  const validRatios = ratios.length > 0 ? ratios : ['16:9', '9:16', '1:1'];
+                  return validRatios.map(r => (
+                    <option key={r} value={r}>
+                      {formatRatioLabel(r)}
                     </option>
                   ));
                 })()}

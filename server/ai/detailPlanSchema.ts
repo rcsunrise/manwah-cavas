@@ -61,6 +61,15 @@ export const getDetailPlanSchema = (count: number) => ({
   required: ['themeTitle', 'targetAudience', 'overallStyle', 'screens']
 } as const);
 
+const PLACEHOLDER_TEXT_RE = /^(ok|okay|yes|no|null|undefined|none|n\/a|na|tbd|todo|test|测试|无|暂无|\.+|-+)$/i;
+
+function isInvalidPlanText(value: unknown): boolean {
+  if (typeof value !== 'string') return true;
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  return PLACEHOLDER_TEXT_RE.test(trimmed);
+}
+
 export function parseStructuredDetailPlan(text: string, count: number): {
   themeTitle: string;
   targetAudience: string;
@@ -78,7 +87,14 @@ export function parseStructuredDetailPlan(text: string, count: number): {
     throw new TypeError('模型返回的企划计划不是有效 JSON。');
   }
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.screens) || parsed.screens.length !== count) {
-    throw new TypeError(`模型返回的计划必须恰好包含 ${count} 个分屏。`);
+    const actualCount = Array.isArray(parsed?.screens) ? parsed.screens.length : 0;
+    throw new TypeError(`模型返回的计划必须恰好包含 ${count} 个分屏（实际返回 ${actualCount} 个）。`);
+  }
+
+  for (const topKey of ['themeTitle', 'targetAudience', 'overallStyle'] as const) {
+    if (isInvalidPlanText(parsed[topKey])) {
+      throw new TypeError(`企划计划顶层字段 ${topKey} 无效或为占位符。`);
+    }
   }
 
   const indexes = new Set<number>();
@@ -96,9 +112,18 @@ export function parseStructuredDetailPlan(text: string, count: number): {
       'promptSuggestion',
       'aspectRatio'
     ]) {
-      if (typeof screen[key] !== 'string' || !screen[key].trim()) {
-        throw new TypeError(`企划计划字段 ${key} 不能为空。`);
+      if (isInvalidPlanText(screen[key])) {
+        throw new TypeError(`企划计划字段 ${key} 不能为空或无效占位符。`);
       }
+    }
+    if (
+      String(screen.screenTitle).trim() === String(screen.coreSellingPoint).trim() &&
+      String(screen.coreSellingPoint).trim() === String(screen.promptSuggestion).trim()
+    ) {
+      throw new TypeError('企划计划分屏字段内容高度重复，疑似退化输出。');
+    }
+    if (screen.lockedRules === undefined) {
+      screen.lockedRules = [];
     }
     if (!Array.isArray(screen.lockedRules) || screen.lockedRules.some((rule: unknown) => typeof rule !== 'string')) {
       throw new TypeError('企划计划 lockedRules 必须为字符串数组。');

@@ -197,11 +197,20 @@ export interface VideoSubmitPayload {
   negativePrompt?: string;
 }
 
+export interface VideoPosterDetailSpec {
+  title: string;
+  desc?: string;
+}
+
 export interface VideoDirectorBriefRequest {
   canvasId: string;
   workspaceId?: string;
   sourceAssetVersionId?: string | null;
   sourceImageUrl?: string;
+  /** 合成海报整图地址（含底栏细节小图与说明），仅供导演视觉解析细节与规划运镜，不当视频首帧 */
+  posterImageUrl?: string;
+  /** 海报底栏结构化细节列表（标题 + 工艺肌理说明） */
+  posterDetails?: VideoPosterDetailSpec[];
   mode: VideoCreationMode;
   style: VideoStyle;
   userPrompt: string;

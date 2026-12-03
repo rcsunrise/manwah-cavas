@@ -9,6 +9,37 @@ import { VideoCapability, VideoSettings } from '../../../src/types/creativeCanva
  * 3. xAI系列 (1个): grok-imagine-video-1.5-preview
  * 4. MiniMax海螺 (1个): MiniMax-H3 (Hailuo-03 全模态视频模型)
  */
+export const MINIMAX_H3_RATIOS = ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] as const;
+
+function minimaxH3Variants(): VideoCapability['variants'] {
+  const variants: VideoCapability['variants'] = [];
+  // 6s 放在首位作为切换模型时的默认时长，下拉框仍按数值升序展示 4~15s
+  const durations = [6, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  for (const resolution of ['2K', '768P']) {
+    for (const durationSeconds of durations) {
+      variants.push({
+        mode: 'image_to_video',
+        durationSeconds,
+        resolution,
+        ratios: [...MINIMAX_H3_RATIOS],
+        maxImages: 1,
+        audioModes: ['none']
+      });
+    }
+  }
+  for (const resolution of ['2K', '768P']) {
+    variants.push({
+      mode: 'multi_reference',
+      durationSeconds: 8,
+      resolution,
+      ratios: [...MINIMAX_H3_RATIOS],
+      maxImages: 9,
+      audioModes: ['none']
+    });
+  }
+  return variants;
+}
+
 function klingVariants(resolutions: string[], maxDuration: number): VideoCapability['variants'] {
   const variants: VideoCapability['variants'] = [];
   for (const resolution of resolutions) {
@@ -284,46 +315,13 @@ export const VIDEO_CAPABILITY_REGISTRY: Record<string, VideoCapability> = {
     exactModelId: 'MiniMax-H3',
     enabled: true,
     tested: false,
-    modes: ['image_to_video', 'first_last_frame'],
-    variants: [
-      {
-        mode: 'image_to_video',
-        durationSeconds: 6,
-        resolution: '1080p', // 对应平台2K标度
-        ratios: ['16:9', '9:16', '1:1'],
-        maxImages: 1,
-        audioModes: ['none']
-      },
-      {
-        mode: 'image_to_video',
-        durationSeconds: 10,
-        resolution: '1080p',
-        ratios: ['16:9', '9:16', '1:1'],
-        maxImages: 1,
-        audioModes: ['none']
-      },
-      {
-        mode: 'image_to_video',
-        durationSeconds: 6,
-        resolution: '720p', // 对应平台768P标度
-        ratios: ['16:9', '9:16', '1:1'],
-        maxImages: 1,
-        audioModes: ['none']
-      },
-      {
-        mode: 'image_to_video',
-        durationSeconds: 10,
-        resolution: '720p',
-        ratios: ['16:9', '9:16', '1:1'],
-        maxImages: 1,
-        audioModes: ['none']
-      }
-    ],
-    supportsCancel: true,
+    modes: ['image_to_video', 'first_last_frame', 'multi_reference'],
+    variants: minimaxH3Variants(),
+    supportsCancel: false,
     supportsIdempotency: true,
     supportsLookupByClientKey: false,
-    evidenceUrl: 'https://api.tiantoken.com/pricing',
-    verifiedAt: '2026-09-21'
+    evidenceUrl: 'https://tokenmarket.apifox.cn/510429607e0',
+    verifiedAt: '2026-11-28'
   },
   'seedance-1-5-pro': {
     key: 'seedance-1-5-pro',
@@ -452,23 +450,52 @@ export function resolveVideoCapability(modelKey?: string): VideoCapability {
   return VIDEO_CAPABILITY_REGISTRY[defaultKey] || VIDEO_CAPABILITY_REGISTRY['sd-2.0-fast'];
 }
 
+/** 统一模型分辨率别名（如历史存档的 720p/1080p 映射到 MiniMax-H3 的 768P/2K） */
+export function normalizeResolutionForCapability(capability: VideoCapability, resolution?: string): string {
+  const raw = String(resolution || '').trim();
+  if (resolveVideoProtocol(capability.exactModelId) === 'minimax') {
+    const lower = raw.toLowerCase();
+    if (lower === '2k' || lower === '1080p') return '2K';
+    if (!lower || lower === '768p' || lower === '720p' || lower === '480p') return '768P';
+    return raw;
+  }
+  return raw;
+}
+
 export function validateVideoSettings(
   capability: VideoCapability,
   settings: VideoSettings,
   imageCount: number
 ): { valid: boolean; error?: string } {
-  // Find matching variant
-  const matchingVariant = capability.variants.find(
-    v => v.resolution === settings.resolution && v.durationSeconds === settings.durationSeconds
-  );
+  const normalizedResolution = normalizeResolutionForCapability(capability, settings.resolution);
+  const durations = capability.variants.map(v => v.durationSeconds);
+  const minDuration = Math.min(...durations);
+  const maxDuration = Math.max(...durations);
 
-  if (!matchingVariant) {
-    // Check if within acceptable limits
-    const maxDuration = Math.max(...capability.variants.map(v => v.durationSeconds));
-    if (settings.durationSeconds > maxDuration) {
+  if (!Number.isFinite(settings.durationSeconds) || settings.durationSeconds < minDuration) {
+    return {
+      valid: false,
+      error: `时长不足: 模型 ${capability.displayName} 最少需要 ${minDuration} 秒视频生成。`
+    };
+  }
+  if (settings.durationSeconds > maxDuration) {
+    return {
+      valid: false,
+      error: `时长超限: 模型 ${capability.displayName} 最大支持 ${maxDuration} 秒视频生成。`
+    };
+  }
+
+  if (resolveVideoProtocol(capability.exactModelId) === 'minimax') {
+    if (!['768P', '2K'].includes(normalizedResolution)) {
       return {
         valid: false,
-        error: `时长超限: 模型 ${capability.displayName} 最大支持 ${maxDuration} 秒视频生成。`
+        error: `分辨率不支持: 模型 ${capability.displayName} 仅支持 768P 或 2K。`
+      };
+    }
+    if (settings.ratio && !(MINIMAX_H3_RATIOS as readonly string[]).includes(settings.ratio)) {
+      return {
+        valid: false,
+        error: `画幅比例不支持: 模型 ${capability.displayName} 支持 ${MINIMAX_H3_RATIOS.join(' / ')}。`
       };
     }
   }

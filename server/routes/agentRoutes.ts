@@ -13,6 +13,7 @@ import {
   parseAgentReasoningEffort
 } from '../ai/agentResponses';
 import { assertAgentModelCompatibility, resolveAgentModel, resolveAgentModelDetailed } from '../ai/agentModelRegistry';
+import { TEXT_MODEL_CHAIN } from '../ai/textModelChain';
 import {
   DETAIL_PLAN_INSTRUCTIONS,
   getDetailPlanSchema,
@@ -336,6 +337,7 @@ router.post('/:runId/generate-plan', async (req: AuthenticatedRequest, res: Resp
 
     const isResponseContinuation = typeof previousResponseId === 'string' && previousResponseId.trim().length > 0;
     // Always allow plan generation / regeneration regardless of current state
+    run.totalSteps = requestedScreenCount;
     run.status = 'plan_generating';
     run.updatedAt = new Date().toISOString();
 
@@ -540,9 +542,38 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
                 'PROVIDER_RESPONSE_NOT_COMPLETED'
               );
             }
-            parsedPlan = parseStructuredDetailPlan(response.outputText, requestedScreenCount);
+            try {
+              parsedPlan = parseStructuredDetailPlan(response.outputText, requestedScreenCount);
+            } catch (structErr: any) {
+              console.warn(`[AgentRoutes] ${selectedModel.id} 输出未通过 ${requestedScreenCount} 屏结构化校验 (${structErr?.message})，同模型带完整上下文纠偏重试一次...`);
+              const retryPromptText = `${promptText}\n\n【重要格式纠偏】你上一次的输出未通过结构化校验（原因：${structErr?.message || '屏数或字段不完整'}）。请务必严格输出恰好 ${requestedScreenCount} 个分屏（screenIndex 必须为 1 到 ${requestedScreenCount} 的连续整数），每个字段都必须填写具体实质内容，严禁输出 "OK" 或单屏占位文本。`;
+              const retryResponse = await createAgentResponse(providerConfig, {
+                model: selectedModel.upstreamModel || selectedModel.id,
+                input: retryPromptText,
+                instructions: DETAIL_PLAN_INSTRUCTIONS,
+                reasoningEffort: selectedEffort,
+                maxOutputTokens: 12000,
+                schema: {
+                  name: 'detail_page_nine_screen_plan',
+                  description: '家具电商详情页结构化视觉策划',
+                  schema: getDetailPlanSchema(requestedScreenCount) as unknown as Record<string, unknown>
+                },
+                metadata: {
+                  run_id: run.id.slice(0, 64),
+                  project_id: run.projectId.slice(0, 64)
+                }
+              });
+              parsedPlan = parseStructuredDetailPlan(retryResponse.outputText, requestedScreenCount);
+              run.planGeneration = {
+                ...run.planGeneration,
+                model: retryResponse.model || selectedModel.id,
+                responseId: retryResponse.id,
+                responseStatus: retryResponse.status,
+                usage: retryResponse.usage
+              };
+            }
           } catch (respError: any) {
-            console.warn('[AgentRoutes] Responses Provider 调用异常，自动平滑无缝降级至系统 Gemini 3.7 策划引擎:', respError?.message);
+            console.warn('[AgentRoutes] Responses Provider 调用异常，自动平滑无缝降级至多模型兜底策划引擎:', respError?.message);
             usesResponses = false;
           }
         }
@@ -551,31 +582,34 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
           const planSchema = {
             type: Type.OBJECT,
             properties: {
-              themeTitle: { type: Type.STRING, description: '全案企划主题名称' },
+              themeTitle: { type: Type.STRING, description: '全案企划主题名称（不得为空或占位符）' },
               targetAudience: { type: Type.STRING, description: '目标人群画像' },
               overallStyle: { type: Type.STRING, description: '整体视觉与影棚调性' },
               screens: {
                 type: Type.ARRAY,
+                description: `必须严格包含恰好 ${requestedScreenCount} 个分屏策划对象（screenIndex 从 1 到 ${requestedScreenCount}）`,
+                minItems: requestedScreenCount,
+                maxItems: requestedScreenCount,
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    screenIndex: { type: Type.INTEGER },
+                    screenIndex: { type: Type.INTEGER, minimum: 1, maximum: requestedScreenCount },
                     screenTitle: { type: Type.STRING, description: '分屏标题，如首屏主图' },
                     coreSellingPoint: { type: Type.STRING, description: '本屏核心卖点或传达情绪' },
                     visualComposition: { type: Type.STRING, description: '构图与摄影视角描述' },
                     lightingAndAtmosphere: { type: Type.STRING, description: '灯光与环境布景氛围' },
-                    promptSuggestion: { type: Type.STRING, description: '推荐用于 Midjourney/Flux 生成的中文/英文 Prompt' },
-                    aspectRatio: { type: Type.STRING, description: '建议画幅比例，如 3:4 或 16:9' },
+                    promptSuggestion: { type: Type.STRING, description: '推荐用于图像模型生成的具体中文/英文 Prompt' },
+                    aspectRatio: { type: Type.STRING, description: `建议画幅比例，默认 ${requestedAspectRatio}` },
                     lockedRules: { type: Type.ARRAY, items: { type: Type.STRING }, description: '本屏需遵循的 DNA 锁定规则' }
                   },
-                  required: ['screenIndex', 'screenTitle', 'coreSellingPoint', 'visualComposition', 'lightingAndAtmosphere', 'promptSuggestion', 'aspectRatio']
+                  required: ['screenIndex', 'screenTitle', 'coreSellingPoint', 'visualComposition', 'lightingAndAtmosphere', 'promptSuggestion', 'aspectRatio', 'lockedRules']
                 }
               }
             },
             required: ['themeTitle', 'targetAudience', 'overallStyle', 'screens']
           };
 
-          const userParts: any[] = [{ text: promptText }];
+          const imageParts: any[] = [];
           if (Array.isArray(styleReferenceImages) && styleReferenceImages.length > 0) {
             for (const sImg of styleReferenceImages.slice(0, 3)) {
               if (typeof sImg === 'string') {
@@ -595,7 +629,7 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
                   const sanitizedBase64 = rawBase64.replace(/[\r\n\s]/g, '');
                   // Check minimum valid base64 length and valid base64 character set
                   if (sanitizedBase64.length >= 100 && /^[A-Za-z0-9+/=]+$/.test(sanitizedBase64)) {
-                    userParts.push({
+                    imageParts.push({
                       inlineData: {
                         mimeType,
                         data: sanitizedBase64
@@ -607,64 +641,96 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
             }
           }
 
-          let response: any;
-          const geminiModelToUse = selectedModel.upstreamModel && selectedModel.upstreamModel.startsWith('gemini')
+          const primaryGeminiModel = selectedModel.upstreamModel && selectedModel.upstreamModel.startsWith('gemini')
             ? selectedModel.upstreamModel
             : 'gemini-3.6-flash';
+          const fallbackModelCandidates = Array.from(new Set([primaryGeminiModel, ...TEXT_MODEL_CHAIN]));
+          const thinkingConfig = selectedEffort === 'none'
+            ? undefined
+            : {
+                thinkingLevel: selectedEffort === 'minimal'
+                  ? ThinkingLevel.MINIMAL
+                  : selectedEffort === 'low'
+                    ? ThinkingLevel.LOW
+                    : selectedEffort === 'high' || selectedEffort === 'xhigh'
+                      ? ThinkingLevel.HIGH
+                      : ThinkingLevel.MEDIUM
+              };
 
-          try {
-            response = await ai.models.generateContent({
-              model: geminiModelToUse,
-              contents: [{ role: 'user', parts: userParts }],
-              config: {
-                responseMimeType: 'application/json',
-                responseSchema: planSchema as any,
-                temperature: 0.3,
-                thinkingConfig: selectedEffort === 'none'
-                  ? undefined
-                  : {
-                      thinkingLevel: selectedEffort === 'minimal'
-                        ? ThinkingLevel.MINIMAL
-                        : selectedEffort === 'low'
-                          ? ThinkingLevel.LOW
-                          : selectedEffort === 'high' || selectedEffort === 'xhigh'
-                            ? ThinkingLevel.HIGH
-                            : ThinkingLevel.MEDIUM
-                    }
-              }
-            });
-          } catch (geminiErr: any) {
-            // 如果传入的附件图片因格式异常导致 Base64 decoding failed，优雅降级为纯文本规划并记录告警，绝不允许阻断企划流
-            if (userParts.length > 1 && (geminiErr?.message?.includes('Base64') || geminiErr?.message?.includes('inline_data') || geminiErr?.status === 400)) {
-              console.warn('[AgentRoutes] 风格参考图 Base64 解码异常，自动降级为纯文本提示生成全案分镜:', geminiErr?.message);
+          let succeededModel = primaryGeminiModel;
+          let lastValidationOrApiErr: any = null;
+
+          for (let idx = 0; idx < fallbackModelCandidates.length; idx++) {
+            const candidateModel = fallbackModelCandidates[idx];
+            const currentPromptText = idx === 0 || !lastValidationOrApiErr
+              ? promptText
+              : `${promptText}\n\n【重要格式纠偏】上一轮兜底输出未通过结构化校验（${lastValidationOrApiErr?.message || '屏数不足或字段无效'}）。请严格输出恰好 ${requestedScreenCount} 个分屏（screenIndex 1 到 ${requestedScreenCount}），严禁只返回单屏或 "OK" 等占位符。`;
+            const candidateParts = [{ text: currentPromptText }, ...imageParts];
+
+            let response: any;
+            try {
               response = await ai.models.generateContent({
-                model: 'gemini-3.6-flash',
-                contents: [{ role: 'user', parts: [{ text: promptText }] }],
+                model: candidateModel,
+                contents: [{ role: 'user', parts: candidateParts }],
                 config: {
+                  systemInstruction: DETAIL_PLAN_INSTRUCTIONS,
                   responseMimeType: 'application/json',
                   responseSchema: planSchema as any,
-                  temperature: 0.3
+                  temperature: 0.3,
+                  thinkingConfig
                 }
               });
-            } else {
-              throw geminiErr;
+            } catch (geminiErr: any) {
+              // 如果传入的附件图片因格式异常导致 Base64 decoding failed，优雅降级为纯文本规划（保留全部 promptText 资讯）并记录告警
+              if (imageParts.length > 0 && (geminiErr?.message?.includes('Base64') || geminiErr?.message?.includes('inline_data') || geminiErr?.status === 400)) {
+                console.warn(`[AgentRoutes] ${candidateModel} 风格参考图 Base64 解码异常，保留完整文本企划信息降级重试:`, geminiErr?.message);
+                try {
+                  response = await ai.models.generateContent({
+                    model: candidateModel,
+                    contents: [{ role: 'user', parts: [{ text: currentPromptText }] }],
+                    config: {
+                      systemInstruction: DETAIL_PLAN_INSTRUCTIONS,
+                      responseMimeType: 'application/json',
+                      responseSchema: planSchema as any,
+                      temperature: 0.3,
+                      thinkingConfig
+                    }
+                  });
+                } catch (textOnlyErr: any) {
+                  lastValidationOrApiErr = textOnlyErr;
+                  console.warn(`[AgentRoutes] 兜底模型 ${candidateModel} 纯文本重试失败，切换下一个模型:`, textOnlyErr?.message);
+                  continue;
+                }
+              } else {
+                lastValidationOrApiErr = geminiErr;
+                console.warn(`[AgentRoutes] 兜底模型 ${candidateModel} 调用失败，切换下一个模型:`, geminiErr?.message);
+                continue;
+              }
+            }
+
+            const rawText = response?.text || '';
+            try {
+              parsedPlan = parseStructuredDetailPlan(rawText, requestedScreenCount);
+              succeededModel = candidateModel;
+              break;
+            } catch (parseErr: any) {
+              lastValidationOrApiErr = parseErr;
+              console.warn(`[AgentRoutes] 兜底模型 ${candidateModel} 输出未通过 ${requestedScreenCount} 屏结构化校验 (${parseErr?.message})，切换下一个兜底模型...`);
+              parsedPlan = null;
             }
           }
 
-          if (response.text) {
-            let cleanText = response.text.trim();
-            if (cleanText.startsWith('```')) {
-              cleanText = cleanText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-            }
-            try {
-              parsedPlan = JSON.parse(cleanText);
-            } catch (parseErr: any) {
-              console.warn('[AgentRoutes] Gemini 模型返回非标准 JSON:', parseErr?.message);
-            }
+          if (!parsedPlan && lastValidationOrApiErr) {
+            throw new AppError(
+              `多模型兜底策划均未输出合规的 ${requestedScreenCount} 屏结构化方案：${lastValidationOrApiErr?.message || '未知异常'}`,
+              502,
+              'INVALID_STRUCTURED_PLAN'
+            );
           }
+
           run.planGeneration = {
             transport: 'gemini_native',
-            model: selectedModel.id,
+            model: succeededModel,
             reasoningEffort: selectedEffort,
             responseStatus: 'completed',
             continuationRequired: false
@@ -682,11 +748,11 @@ ${marketResearchText ? `\n[行业最新竞品与市场联网检索参考 (Vector
       }
     }
 
-    if (!parsedPlan || !Array.isArray(parsedPlan.screens) || parsedPlan.screens.length === 0) {
+    if (!parsedPlan || !Array.isArray(parsedPlan.screens) || parsedPlan.screens.length !== requestedScreenCount) {
       run.status = 'failed';
-      run.errorMessage = '策划方案生成失败，模型未输出合规的九屏结构化数据。';
+      run.errorMessage = `策划方案生成失败，模型未输出合规的 ${requestedScreenCount} 屏结构化数据。`;
       inMemoryAgentRuns.set(runId, run);
-      throw new AppError('策划方案生成失败，模型未输出合规的九屏结构化数据。', 502, 'INVALID_STRUCTURED_PLAN');
+      throw new AppError(run.errorMessage, 502, 'INVALID_STRUCTURED_PLAN');
     }
 
     const detailPlan: DetailPagePlan = {

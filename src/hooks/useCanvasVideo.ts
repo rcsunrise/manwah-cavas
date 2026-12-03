@@ -106,6 +106,8 @@ export function useCanvasVideo(canvasId: string, enabled = true) {
       dnaSummary?: string;
       sourceAssetVersionId?: string | null;
       sourceImageUrl?: string;
+      posterImageUrl?: string;
+      posterDetails?: Array<{ title: string; desc?: string }>;
       directorModelKey?: string;
       referenceImages?: Array<{ url: string; title?: string }>;
       productTitle?: string;

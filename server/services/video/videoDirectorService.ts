@@ -21,9 +21,10 @@ const FUNCTION_KEYWORDS = /电动|伸展|躺|零重力|旋转|开合|摇摆|升�
 
 // 每个镜头统一的产品与环境保真约束（拼在提示词末尾，不依赖导演模型是否记得写）
 const LOCKED_RULES = [
-  '产品形状、比例、面料材质与颜色全程与首帧一致',
-  '一个镜头只动一样：产品在动则机位锁定，镜头在动则产品静止',
-  '镜头内不换背景、不推到微距；换场景在首帧图片阶段完成'
+  '以场景主图（海报大图）作为视频唯一画面空间，严禁将海报分栏框、底部贴片或文字标题画入视频',
+  '读取并融合海报底栏设定的细节特征，通过推进、特写切换与丝滑掠光运镜呈现真实工艺质感',
+  '产品形状、比例、面料材质与颜色全程与场景主图一致',
+  '所有景别切换均保持同一主图空间与光线，不跳白底棚拍、不做 360° 剧烈旋转变形'
 ];
 
 // 导演 LLM 调用：超时保护；仅在请求未送达（连接被重置等）时重试，超时不重试以免让用户等两倍时间
@@ -54,11 +55,21 @@ interface ShotDraft {
   prompt: string;
 }
 
+/** 清理模型偶发写出的“保留图中已有文字/排版边框”等错误表述，防止海报文字或底部细节栏被要求保留 */
+export function stripPosterTextPreservation(prompt: string): string {
+  return prompt
+    .replace(/,?\s*and any existing (?:text|titles?|captions?|typography|poster layout|inset panels?)\b/gi, '')
+    .replace(/\b(?:preserve|keep|retain)\s+(?:the\s+)?(?:any\s+)?existing\s+(?:text|titles?|captions?|typography|poster layout)[,.]?\s*/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 /**
- * 在导演给出的镜头描述后拼上保真约束：机位锁定、功能动作只在首尾帧之间发生、产品与环境不变
+ * 在导演给出的镜头描述后拼上保真约束：限定仅以场景主图（海报大图）出画面、机位锁定、产品与环境不变
  */
 function composeShotPrompt(draft: ShotDraft): string {
-  const parts = [draft.prompt.trim().replace(/[.。]?$/, '.')];
+  const cleaned = stripPosterTextPreservation(draft.prompt).replace(/[.。]?$/, '.');
+  const parts = [cleaned];
   if (draft.cameraLocked) {
     parts.push('Static locked-off camera on a tripod; the camera does not move at all.');
   }
@@ -70,9 +81,11 @@ function composeShotPrompt(draft: ShotDraft): string {
     );
   }
   parts.push(
+    // 限定仅以海报大图（场景主图）的全画幅实景空间作为视频画面，排除底部细节小图栏、排版边框与文字
+    'Frame the shot strictly as a full-bleed real-world camera view of the main hero scene only, excluding any poster layout borders, bottom detail inset strips, split-screen panels, or collage frames.',
     // 提示词开头已有产品锚定短语，这里用 the product 指代，避免重复
-    'The product keeps exactly the same shape, proportions, cushion layout, upholstery material and color as in the first frame throughout the shot; no morphing, no added or missing parts.',
-    'Background, lighting and color grading stay consistent with the first frame. Photorealistic, no text, no watermark.'
+    'The product keeps exactly the same shape, proportions, cushion layout, upholstery material and color as in the main hero scene throughout the shot; no morphing, no added or missing parts.',
+    'Background, lighting and color grading stay consistent with the main hero scene. Photorealistic, no text, no titles, no watermark.'
   );
   return parts.join(' ');
 }
@@ -149,6 +162,8 @@ export class VideoDirectorService {
       dnaSummary,
       sourceAssetVersionId,
       sourceImageUrl,
+      posterImageUrl,
+      posterDetails,
       directorModelKey,
       referenceImages,
       productTitle,
@@ -219,55 +234,81 @@ export class VideoDirectorService {
     const focusString = activeFocusList.join('、') || '整体造型与材质质感';
     const functionFocus = activeFocusList.filter(p => FUNCTION_KEYWORDS.test(p));
 
-    // 参考图缩成小图内联给多模态导演：材质、颜色、结构以图片为准（data URL / 本地资源也能看到）
+    // 结构化海报底栏细节（来自画布海报节点的 concept.details）
+    const structuredPosterDetails = (Array.isArray(posterDetails) ? posterDetails : [])
+      .filter(d => d && typeof d.title === 'string' && d.title.trim())
+      .map(d => ({ title: d.title.trim(), desc: d.desc?.trim() || '' }));
+
+    // 拆解场景主图 + 海报底栏细节特写图给多模态导演：既锁定主图空间，又看清海报底下要求的每一格细节图与文字
     const imageSources = [sourceImageUrl, ...(referenceImages || []).map(img => img?.url)]
       .filter((url, idx, arr): url is string => Boolean(url) && arr.indexOf(url) === idx)
       .slice(0, MAX_VISION_IMAGES);
     const visionImages: string[] = [];
-    for (const url of imageSources) {
-      try {
-        visionImages.push(await VideoSourceImageResolver.toVisionDataUrl(url));
-      } catch (err: any) {
-        console.warn('[VideoDirectorService] Failed to prepare reference image for director:', err?.message || err);
+    let hasPosterDetailStripVision = false;
+    if (imageSources.length > 0 || posterImageUrl) {
+      const bundle = await VideoSourceImageResolver.extractPosterVisionBundle(imageSources[0], posterImageUrl);
+      if (bundle.heroVisionDataUrl) visionImages.push(bundle.heroVisionDataUrl);
+      if (bundle.detailStripVisionDataUrl) {
+        visionImages.push(bundle.detailStripVisionDataUrl);
+        hasPosterDetailStripVision = true;
+      }
+      for (const extraUrl of imageSources.slice(1)) {
+        if (visionImages.length >= 3) break;
+        try {
+          visionImages.push(await VideoSourceImageResolver.toVisionDataUrl(extraUrl));
+        } catch (err: any) {
+          console.warn('[VideoDirectorService] Failed to prepare extra reference image:', err?.message || err);
+        }
       }
     }
+    const hasPosterDetails = hasPosterDetailStripVision || structuredPosterDetails.length > 0;
+    const posterDetailsSummary =
+      structuredPosterDetails.length > 0
+        ? structuredPosterDetails.map((d, i) => `${i + 1}. ${d.title}${d.desc ? `（${d.desc}）` : ''}`).join('；')
+        : hasPosterDetailStripVision
+        ? '见附图2（海报底部细节要求栏，请逐格识读其中细节图片展示的部位造型、纹理材质与文字说明）'
+        : '未附带海报底栏';
 
-    const prompt = `你是专做家具电商视频的广告导演，需要为图生视频模型（以参考图为首帧）规划分镜。图生视频模型的弱点：一个镜头里变化越多（换背景、推到微距、产品动作叠加运镜），越容易把产品画变形。你的方案必须规避这些风险。
+    const prompt = `你是专做家具电商视频的影视级广告导演。收到产品图或合成海报后，你必须遵循以下核心工作流：
+1. 优先锁定【场景主图（海报大图）】作为视频生成的唯一空间世界与起幅画面（排除海报排版分栏框、底部贴片与任何文字标题）；
+2. 同时深入读取并分析【海报底下要求的各个细节】（细节特写小图的部位结构、面料肌理、缝线工艺、五金光泽及说明文字），将这些细节画面切换与富有电影感的运镜带入提示词，优化为具体、鲜活的视觉描述，绝不能让视频停留在呆板的原地微移！
 
 【事实来源】
-${visionImages.length > 0 ? '- 附带的图片是产品实拍图，是材质、颜色、结构的唯一事实来源。' : '- 本次未能附带产品图片，只能依据下方文字信息，不要编造图片中可能不存在的部件。'}
+${visionImages.length > 0 ? '- 附图1是【场景主图（海报大图）】，是视频唯一的空间环境、光线与产品整体造型事实来源。' : '- 本次未能附带产品图片，只能依据下方文字信息，不要编造图片中可能不存在的部件。'}
+${hasPosterDetailStripVision ? '- 附图2是【海报底部细节要求栏（含细节特写图与说明文字）】：请逐格分析其中每个细节部位的真实材质肌理、弧度轮廓与工艺特征，将其转化为具体的镜头景别切换与运镜描述；注意严禁把附图2的分栏边框、拼图贴片或文字画进视频画面！' : ''}
 - 用户填写的产品名与卖点仅供参考；若与图片矛盾（例如写“真皮”但图中是布艺），以图片为准，并在 summary 中指出。
 
 【输入信息】
 - 产品名（仅供参考）: ${cleanedProductTitle || '未提供'}
 - 品类: ${productCategory || '家具'}
 - 展示重点: ${focusString}
+- 海报底部设定的细节要求: ${posterDetailsSummary}
 - 产品DNA: ${dnaSummary || productDetails || '未提供'}
 - 用户创意要求: ${userPrompt || '未提供'}
 - 创作模式: ${mode === 'product_showcase' ? '产品展示' : '自由生成'}
 - 视频生成模型: ${videoModelName || '未指定'}（${allowEndFrame ? '支持首尾帧' : '不支持尾帧，只能以首帧图生视频'}）
 ${isOutline
-  ? '- 每个镜头时长: 见下方分镜大纲（各镜头不同；运镜速度按各自时长放慢，10 秒以上的镜头宁可更慢也不要叠加第二个动作）'
-  : `- 每个镜头时长: ${shotDurationSeconds} 秒（每个镜头都按这个时长生成；运镜速度据此放慢，${shotDurationSeconds >= 10 ? '时长较长，宁可更慢也不要在一个镜头里叠加第二个动作' : '动作要在时长内自然完成'}）`}
+  ? '- 每个镜头时长: 见下方分镜大纲（各镜头不同；按各自时长合理安排推进、景别切换与掠光运镜节奏）'
+  : `- 每个镜头时长: ${shotDurationSeconds} 秒（每个镜头都按这个时长生成；运镜与细节切换节奏需饱满流畅，拒绝只平移 2%~3% 的呆板画面）`}
 
 【分镜结构】
 ${isOutline
-  ? `- 按构思分镜：用户已在对话里定好分镜大纲，必须严格输出 ${outline.length} 个镜头，顺序、镜头标题与大纲一一对应，不得增删或合并镜头。你的工作是把每条大纲落成可执行的构图、运镜与英文提示词，shotType 按镜头内容判断。
-- 大纲若与下方硬性规则冲突（如 360° 环绕、从全景推到微距、镜头内换场景），保留该镜头的意图但改成符合规则的做法（如改为小幅弧线、改用原图局部作为首帧），并在 summary 里说明改了哪些镜头、为什么。
+  ? `- 按构思分镜：用户已在对话里定好分镜大纲，必须严格输出 ${outline.length} 个镜头，顺序、镜头标题与大纲一一对应，不得增删或合并镜头。你的工作是结合场景主图与海报底栏细节特征，把每条大纲落成具体的构图、富有动感的运镜与英文提示词，shotType 按镜头内容判断。
+- 大纲若出现会导致变形的极端动作（如 360° 快速旋转、切去异地场景），保留镜头意图并优化为稳健电影感运镜（如 20° 弧线环移、主场景内推近切换特写），在 summary 里说明。
 ${outline.map((s, i) => `  ${i + 1}. ${s.title}（${s.durationSeconds} 秒）${s.camera ? `｜运镜：${s.camera}` : ''}｜画面：${s.content}`).join('\n')}`
   : isSingleTake
-  ? '- 一镜到底：只输出 1 个镜头。默认 shotType=hero；仅当用户创意要求明确要演示某个功能时才用 function。'
-  : '- 多镜头：输出 3~5 个镜头，顺序为 hero（全景亮相）→ function（每个确实存在的功能一个镜头，可没有）→ detail（材质/工艺细节）→ closing（可选收尾）。'}
+  ? `- 一镜到底（单条连贯大片）：输出 1 个连贯而富有层次的动态镜头（默认 shotType=hero；明确要求机构动作时用 function）。以【场景主图】全景/中全景起幅建立空间氛围，随后通过丝滑的镜头推进（smooth dolly-in）、横移与摇移衔接（fluid pan/tilt/glide），${hasPosterDetails ? '依次扫过并特写呈现海报底栏所要求的核心细节部位（把每个细节的材质肌理、弧线轮廓、五金高光具体写进运镜轨迹中）' : '依次扫过沙发的坐面肌理、扶手轮廓与靠背层次'}，在 ${shotDurationSeconds} 秒内形成鲜活的起承转合，绝不能只写原地轻微横移！`
+  : `- 多镜头混剪：输出 3~5 个镜头，顺序为 hero（场景主图全景推镜亮相）→ ${hasPosterDetails ? 'detail 镜头群（严格对照海报底栏设定的各个细节项，逐一安排专属近景/特写切换镜头，把海报细节小图里看到的材质颗粒、缝线、弧面、五金特征与专属运镜写透！）' : 'function（确实存在的功能，可没有）→ detail（材质/工艺特写运镜）'} → closing（回到主场景全景舒缓收尾，镜头数满 5 镜时可合并在最后一镜）。`}
 
 【硬性规则】
-1. 一个镜头只允许一种运动：产品在动（功能演示）则 cameraLocked=true；镜头在动则产品完全静止。
-2. 镜头内禁止换背景、换场景、大幅改变光照或色调；首帧是什么环境就保持什么环境。
-3. 禁止从全景推到微距。detail 镜头应使用原图局部裁切作为首帧（在 firstFrameHint 写明裁哪个部位），镜头只做横向平移或极小幅度推近。
-4. 运镜幅度要小：横移或弧线不超过 15°，推拉不超过画幅的 10%；禁止 360° 环绕和快速运动。
+1. 运镜鲜活且稳健：在产品静止时，摄影机应运用真实的电影运镜赋予画面生命力——如缓慢推近切入近景（smooth dolly-in to medium close-up）、浅景深侧向滑轨掠过表面纹理（shallow-DOF lateral tracking across upholstery/stitching）、低角度横摇展现底座金属脚高光（low-angle pan across legs）、15°~25° 轻柔弧线环移（gentle arc shot）；禁止呆板的“仅移动 2%~3% 无摇移无推拉”，同时禁止会导致变形的 360° 大幅旋转与剧烈甩镜。若产品机构在动（function 镜头），则 cameraLocked=true 锁定机位。
+2. 空间与光影连续统一：所有镜头（包括全部细节近景/特写切换）必须处在【场景主图】同一个真实空间与同一时段光影中（特写镜头背景为主场景自然浅景深虚化，严禁跳成白墙、纯色棚拍或其他房间）。
+3. 细节描述必须具象化：${hasPosterDetails ? '凡涉及海报底栏细节的段落，必须在 prompt 中把该细节图呈现的真实部位位置、纹理颗粒、裁剪缝线、弧面光影或金属反光写成具体英文视觉描述，并在 detail 镜头的 firstFrameHint 注明对应细节部位。' : '把材质颗粒、缝线、高光变化写成具体英文视觉描述。'}
 ${allowEndFrame
-  ? '5. function 镜头只演示图片或卖点中确实存在的功能（电动躺平、脚托伸出、旋转、开合等），needsEndFrame=true，并在 endFrameHint 写明需要用户补充的“动作完成态”实拍图及机位（如：躺平状态的正侧面 90° 实拍图，与首帧同机位）。功能镜头首选正侧面或 3/4 侧面机位。'
-  : '5. 所选视频模型不支持尾帧：没有尾帧约束的大幅机构动作（电动躺平、脚托伸出、开合）极易变形，默认不安排 function 镜头，在 summary 中说明建议换用支持首尾帧的模型来演示功能；仅当用户创意要求明确要求演示功能时，才安排一个机位锁定、动作幅度很小的 function 镜头，needsEndFrame=false。'}
-6. prompt 用英文，必须以 productFacts.anchorEn 开头，只描述本镜头的构图、运镜与主体运动，不要堆砌空泛形容词，不要描述图片中不存在的部件或场景。
+  ? '4. function 镜头只演示图片或卖点中确实存在的功能（电动躺平、脚托伸出、旋转、开合等），needsEndFrame=true，并在 endFrameHint 写明需要用户补充的“动作完成态”实拍图及机位。'
+  : '4. 所选视频模型不支持尾帧：默认不安排大幅机构变形动作（躺平、脚托伸出），依靠镜头推拉、景别切换与光影掠拍展现产品魅力；仅当用户明确要求演示功能时才安排小幅机位锁定 function 镜头。'}
+5. prompt 用英文，以 productFacts.anchorEn 开头，把构图、景别切换、具体部位视觉质感与摄影机运动轨迹写清楚，不要堆砌空泛形容词。
+6. 画面纯净边界：视频画面必须是全画幅的【场景主图（海报大图）】实景摄影画面，严禁把海报底栏排版框、多宫格分屏贴片、色卡条或任何文字标题画入视频，严禁写出 preserve existing text / keep layout panels 等指令。
 7. 任何字段都不得出现节点 ID（如 img-node-1、asset-xxx）或文件名。
 
 请只输出 JSON（不要 Markdown 包裹）：
@@ -439,17 +480,33 @@ ${allowEndFrame
           prompt: `The ${anchor}, side view, demonstrating: ${fn}.`
         });
       }
-      drafts.push({
-        shotType: 'detail',
-        title: '材质细节',
-        composition: '原图局部特写',
-        cameraMotion: '极慢横向平移，不推近',
-        subjectMotion: '产品静止，柔光缓慢扫过表面',
-        cameraLocked: false,
-        needsEndFrame: false,
-        firstFrameHint: '用原图裁出最能体现面料/工艺的局部作为首帧，不要用全景图推近',
-        prompt: `Close-up of the upholstery surface of the ${anchor}, very slow lateral camera slide, soft light gently grazing across the texture.`
-      });
+      if (structuredPosterDetails.length > 0) {
+        for (const d of structuredPosterDetails.slice(0, 4)) {
+          drafts.push({
+            shotType: 'detail',
+            title: `细节特写：${d.title}`,
+            composition: `主场景同一光影下的「${d.title}」近景特写`,
+            cameraMotion: '缓慢推近衔接浅景深横向掠光平移',
+            subjectMotion: '产品静止，自然光掠过细节肌理',
+            cameraLocked: false,
+            needsEndFrame: false,
+            firstFrameHint: `对应海报底栏细节「${d.title}${d.desc ? `（${d.desc}）` : ''}」部位`,
+            prompt: `Medium close-up within the same hero scene focusing on ${d.title}${d.desc ? ` (${d.desc})` : ''} of the ${anchor}, smooth slow dolly-in followed by a gentle shallow-depth-of-field lateral camera glide as natural light grazes across the authentic surface texture and craftsmanship.`
+          });
+        }
+      } else {
+        drafts.push({
+          shotType: 'detail',
+          title: '材质细节',
+          composition: '原图局部特写',
+          cameraMotion: '缓慢推近衔接浅景深横向平移',
+          subjectMotion: '产品静止，柔光缓慢扫过表面',
+          cameraLocked: false,
+          needsEndFrame: false,
+          firstFrameHint: '用原图裁出最能体现面料/工艺的局部作为首帧',
+          prompt: `Close-up of the upholstery surface of the ${anchor}, smooth gentle dolly-in and slow lateral camera glide, soft light gently grazing across the texture.`
+        });
+      }
     }
     const shots = drafts.map((draft, idx) => toShotPlan(draft, idx, shotDurationSeconds, sourceAssetVersionId));
 

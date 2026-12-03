@@ -25,6 +25,26 @@ function parseRatio(ratio?: string): number | null {
   return value > 0 ? value : null;
 }
 
+export interface FrameBoundsOptions {
+  /** 最短边像素下限（如 MiniMax-H3 要求 >= 256px） */
+  minEdge?: number;
+  /** 宽高比下限 width/height（如 MiniMax-H3 要求 >= 0.4） */
+  minAspect?: number;
+  /** 宽高比上限 width/height（如 MiniMax-H3 要求 <= 2.5） */
+  maxAspect?: number;
+  /** 多参考图局部特写不裁黑/白边 */
+  skipLetterboxCrop?: boolean;
+}
+
+export interface PosterVisionBundle {
+  /** 纯净场景主图（海报大图）内联 Data URL，作为视频唯一画面空间与起幅基准 */
+  heroVisionDataUrl?: string;
+  /** 海报底部细节要求栏（含细节小图与说明文字）高清内联 Data URL，仅供多模态模型分析细节质感与规划切换运镜 */
+  detailStripVisionDataUrl?: string;
+  /** 是否识别到了合成海报细节栏 */
+  isCompositePoster: boolean;
+}
+
 export class VideoSourceImageResolver {
   /**
    * 将任何形式的底图（公网URL、相对路径、本地对象key、base64 Data URI）转换为公网可访问的合法HTTPS直链
@@ -57,12 +77,18 @@ export class VideoSourceImageResolver {
    * 白底棚拍图用边缘底色延展；场景图用边缘拉伸再虚化，不会像裁切那样切掉产品。
    * 任一处理步骤失败都退回原样解析，不阻断提交。
    */
-  public static async resolveFrameForRatio(rawUrlOrData: string, ratio?: string): Promise<string> {
-    const targetRatio = parseRatio(ratio);
+  public static async resolveFrameForRatio(
+    rawUrlOrData: string,
+    ratio?: string,
+    bounds?: FrameBoundsOptions
+  ): Promise<string> {
+    const explicitRatio = parseRatio(ratio);
     try {
       const { buffer: rawBuffer } = await this.extractBufferAndMime(rawUrlOrData.trim());
+      // 若输入是 4/3 产品合成海报（上方 76.5% 场景主图 + 下方 23.5% 细节分栏），先提取上方场景主图大图区，避免整张排版海报进入视频首帧
+      const heroExtracted = await this.extractPosterHeroScene(rawBuffer);
       // 原图自带的黑/白边（截图、已加过黑边的图）先裁掉，否则补边会把黑边一起延展出去
-      const buffer = await this.cropLetterbox(rawBuffer);
+      const buffer = bounds?.skipLetterboxCrop ? heroExtracted : await this.cropLetterbox(heroExtracted);
       const image = sharp(buffer, { failOn: 'none' }).rotate();
       const meta = await image.metadata();
       const width = meta.autoOrient?.width || meta.width;
@@ -70,16 +96,36 @@ export class VideoSourceImageResolver {
       if (!width || !height) throw new Error('无法读取图片尺寸');
 
       const sourceRatio = width / height;
+      let targetRatio: number | null = explicitRatio;
+      // 未指定固定比例（如 MiniMax-H3 adaptive 随底图）时保留原图比例，仅在超出上游宽高比边界 [minAspect, maxAspect] 时微调补边
+      if (targetRatio === null && bounds) {
+        if (bounds.minAspect && sourceRatio < bounds.minAspect) {
+          targetRatio = Math.min(bounds.maxAspect || 2.5, bounds.minAspect + 0.02);
+        } else if (bounds.maxAspect && sourceRatio > bounds.maxAspect) {
+          targetRatio = Math.max(bounds.minAspect || 0.4, bounds.maxAspect - 0.05);
+        }
+      }
+
+      const minEdge = bounds?.minEdge || 0;
       const needsPad = targetRatio !== null && Math.abs(sourceRatio / targetRatio - 1) > RATIO_TOLERANCE;
       const needsShrink = Math.max(width, height) > MAX_FRAME_EDGE;
+      const needsUpscale = minEdge > 0 && Math.min(width, height) < minEdge;
       const isPublic = /^https?:\/\//.test(rawUrlOrData) && !/localhost|127\.0\.0\.1|0\.0\.0\.0/.test(rawUrlOrData);
       const wasCropped = buffer !== rawBuffer;
-      if (!needsPad && !needsShrink && isPublic && !wasCropped) return rawUrlOrData.trim();
+      if (!needsPad && !needsShrink && !needsUpscale && isPublic && !wasCropped) return rawUrlOrData.trim();
 
-      // 先把原图缩到长边上限内
-      const scale = Math.min(1, MAX_FRAME_EDGE / Math.max(width, height));
-      const fgWidth = Math.round(width * scale);
-      const fgHeight = Math.round(height * scale);
+      // 先把原图缩放到长边上限内；若最短边低于模型要求（如 <256px），等比放大至满足最短边
+      let scale = Math.min(1, MAX_FRAME_EDGE / Math.max(width, height));
+      if (minEdge > 0 && Math.min(width * scale, height * scale) < minEdge) {
+        if (needsPad && targetRatio) {
+          // 补边后画布短边达到 minEdge 即可，同时确保原图自身短边也不低于 minEdge（若在长边允许范围内）
+          scale = Math.min(5760 / Math.max(width, height), Math.max(scale, minEdge / Math.min(width, height)));
+        } else {
+          scale = Math.min(5760 / Math.max(width, height), minEdge / Math.min(width, height));
+        }
+      }
+      const fgWidth = Math.max(1, Math.round(width * scale));
+      const fgHeight = Math.max(1, Math.round(height * scale));
       const foreground = await sharp(buffer, { failOn: 'none' }).rotate().resize(fgWidth, fgHeight).toBuffer();
 
       let output: Buffer;
@@ -135,16 +181,145 @@ export class VideoSourceImageResolver {
   }
 
   /**
-   * 给导演多模态模型看的小图：缩到 768px 内并内联为 data URL，无需上传，也不受原图 10MB 体积拖累
+   * 给导演多模态模型看的小图：若输入是带底部细节分栏的合成海报，先裁出上方场景主图，再缩到 768px 内联为 data URL
    */
   public static async toVisionDataUrl(rawUrlOrData: string): Promise<string> {
-    const { buffer } = await this.extractBufferAndMime(rawUrlOrData.trim());
+    const { buffer: rawBuffer } = await this.extractBufferAndMime(rawUrlOrData.trim());
+    const buffer = await this.extractPosterHeroScene(rawBuffer);
     const small = await sharp(buffer, { failOn: 'none' })
       .rotate()
       .resize(VISION_MAX_EDGE, VISION_MAX_EDGE, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 85 })
       .toBuffer();
     return `data:image/jpeg;base64,${small.toString('base64')}`;
+  }
+
+  /**
+   * 拆解输入的海报/产品图供多模态模型（AI扩写、AI导演）同时读取：
+   * 1. heroVisionDataUrl：上方纯净「场景主图（海报大图）」
+   * 2. detailStripVisionDataUrl：高清晰度「海报底部细节要求栏」（保留 1536px 宽度，使每格细节特写纹理与说明文字清晰可读）
+   */
+  public static async extractPosterVisionBundle(
+    primaryImageUrl?: string,
+    fullPosterImageUrl?: string
+  ): Promise<PosterVisionBundle> {
+    let heroVisionDataUrl: string | undefined;
+    let detailStripVisionDataUrl: string | undefined;
+    let isCompositePoster = false;
+
+    const toJpegDataUrl = async (buf: Buffer, maxW: number, maxH: number, quality = 86) => {
+      const resized = await sharp(buf, { failOn: 'none' })
+        .rotate()
+        .resize(maxW, maxH, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality })
+        .toBuffer();
+      return `data:image/jpeg;base64,${resized.toString('base64')}`;
+    };
+
+    if (primaryImageUrl && primaryImageUrl.trim()) {
+      try {
+        const { buffer } = await this.extractBufferAndMime(primaryImageUrl.trim());
+        const split = await this.splitPosterRegions(buffer);
+        heroVisionDataUrl = await toJpegDataUrl(split.heroBuffer, 1024, 1024, 86);
+        if (split.detailStripBuffer) {
+          detailStripVisionDataUrl = await toJpegDataUrl(split.detailStripBuffer, 1536, 512, 88);
+          isCompositePoster = true;
+        }
+      } catch (err: any) {
+        console.warn('[VideoSourceImageResolver] Failed to prepare primary vision image:', err?.message || err);
+      }
+    }
+
+    // 画布海报节点：primaryImageUrl 已经是无字纯净 heroImageUrl，此时从 fullPosterImageUrl 专门切出底栏细节图与说明文字
+    if (!detailStripVisionDataUrl && fullPosterImageUrl && fullPosterImageUrl.trim() && fullPosterImageUrl.trim() !== primaryImageUrl?.trim()) {
+      try {
+        const { buffer: posterBuf } = await this.extractBufferAndMime(fullPosterImageUrl.trim());
+        const split = await this.splitPosterRegions(posterBuf);
+        if (split.detailStripBuffer) {
+          detailStripVisionDataUrl = await toJpegDataUrl(split.detailStripBuffer, 1536, 512, 88);
+          isCompositePoster = true;
+          if (!heroVisionDataUrl) {
+            heroVisionDataUrl = await toJpegDataUrl(split.heroBuffer, 1024, 1024, 86);
+          }
+        } else {
+          // 其他合成版式（如氛围海报 B）：将完整海报作为辅助细节参考图供视觉模型读取细节特写格
+          detailStripVisionDataUrl = await toJpegDataUrl(posterBuf, 1280, 1280, 85);
+          isCompositePoster = true;
+        }
+      } catch (err: any) {
+        console.warn('[VideoSourceImageResolver] Failed to prepare poster detail strip vision image:', err?.message || err);
+      }
+    }
+
+    return { heroVisionDataUrl, detailStripVisionDataUrl, isCompositePoster };
+  }
+
+  /**
+   * 检测并拆解 4/3 产品合成海报：返回上方 76.5% 场景主图（heroBuffer）与下方 23.5% 细节要求栏（detailStripBuffer）。
+   * 仅当图片比例为 4:3、y=76.5% 处存在横贯全宽的纯色栏顶边与左右纯色外边距、且底部栏内部有细节小图内容时触发，普通实景图不会误裁。
+   */
+  public static async splitPosterRegions(
+    buffer: Buffer
+  ): Promise<{ heroBuffer: Buffer; detailStripBuffer?: Buffer; isCompositePoster: boolean }> {
+    try {
+      const meta = await sharp(buffer, { failOn: 'none' }).rotate().metadata();
+      const W = meta.autoOrient?.width || meta.width || 0;
+      const H = meta.autoOrient?.height || meta.height || 0;
+      if (W < 600 || H < 450 || Math.abs(W / H - 4 / 3) > 0.03) {
+        return { heroBuffer: buffer, isCompositePoster: false };
+      }
+
+      const heroH = Math.round(H * 0.765);
+      const stripH = H - heroH;
+      const topGapH = Math.max(4, Math.round(H * 0.011));
+      const sidePadW = Math.max(4, Math.round(W * 0.015));
+
+      const regionStats = async (left: number, top: number, width: number, height: number) => {
+        const sub = await sharp(buffer, { failOn: 'none' }).rotate().extract({ left, top, width, height }).toBuffer();
+        const { channels } = await sharp(sub).stats();
+        return channels.slice(0, 3);
+      };
+
+      // 1. 底部细节栏顶部留白带（y: 76.5%H+2px 起）必须横贯全宽为同一纯色底
+      const topGap = await regionStats(0, heroH + 2, W, topGapH);
+      if (topGap.some(c => c.stdev > 4.5)) return { heroBuffer: buffer, isCompositePoster: false };
+      const bgMean = topGap.map(c => c.mean);
+
+      // 2. 底部细节栏左右外侧留白必须与顶部留白带同色且近乎纯色
+      const [leftMargin, rightMargin] = await Promise.all([
+        regionStats(0, heroH + 2, sidePadW, stripH - 4),
+        regionStats(W - sidePadW, heroH + 2, sidePadW, stripH - 4)
+      ]);
+      if (
+        leftMargin.some((c, i) => c.stdev > 4.5 || Math.abs(c.mean - bgMean[i]) > 6) ||
+        rightMargin.some((c, i) => c.stdev > 4.5 || Math.abs(c.mean - bgMean[i]) > 6)
+      ) {
+        return { heroBuffer: buffer, isCompositePoster: false };
+      }
+
+      // 3. 底部栏内部必须存在细节图/文字内容，且分界线上方的场景主图与底栏存在明显差异
+      const [stripInner, aboveSeam] = await Promise.all([
+        regionStats(Math.round(W * 0.05), heroH + Math.round(stripH * 0.18), Math.round(W * 0.9), Math.round(stripH * 0.64)),
+        regionStats(Math.round(W * 0.05), Math.max(0, heroH - Math.round(H * 0.04)), Math.round(W * 0.9), Math.round(H * 0.035))
+      ]);
+      const hasDetailCells = stripInner.some(c => c.stdev > 8);
+      const hasSceneSeam = aboveSeam.some((c, i) => Math.abs(c.mean - bgMean[i]) > 6 || c.stdev > 6);
+      if (!hasDetailCells || !hasSceneSeam) return { heroBuffer: buffer, isCompositePoster: false };
+
+      console.log(`[VideoSourceImageResolver] Split 4:3 poster into hero (${W}x${heroH}) + detail strip (${W}x${stripH})`);
+      const [heroBuffer, detailStripBuffer] = await Promise.all([
+        sharp(buffer, { failOn: 'none' }).rotate().extract({ left: 0, top: 0, width: W, height: heroH }).jpeg({ quality: 94 }).toBuffer(),
+        sharp(buffer, { failOn: 'none' }).rotate().extract({ left: 0, top: heroH, width: W, height: stripH }).jpeg({ quality: 92 }).toBuffer()
+      ]);
+      return { heroBuffer, detailStripBuffer, isCompositePoster: true };
+    } catch {
+      return { heroBuffer: buffer, isCompositePoster: false };
+    }
+  }
+
+  public static async extractPosterHeroScene(buffer: Buffer): Promise<Buffer> {
+    const { heroBuffer } = await this.splitPosterRegions(buffer);
+    return heroBuffer;
   }
 
   /**

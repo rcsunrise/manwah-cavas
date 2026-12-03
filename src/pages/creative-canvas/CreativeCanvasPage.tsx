@@ -299,6 +299,8 @@ export default function CreativeCanvasPage() {
     type: string;
     title: string;
     imageUrl?: string;
+    posterImageUrl?: string;
+    posterDetails?: Array<{ title: string; desc?: string }>;
     assetVersionId?: string | null;
   } | null>(null);
 
@@ -322,6 +324,37 @@ export default function CreativeCanvasPage() {
     return () => window.removeEventListener('video:open-panel', open);
   }, []);
 
+  /**
+   * 从画布节点提取视频创作所需的「场景主图 + 海报底栏细节信息」：
+   * - imageUrl 优先取纯净无排版无细节栏的 heroImageUrl（作为视频生成首帧）
+   * - posterImageUrl 保留合成海报原图、posterDetails 提取底栏结构化细节标题与工艺说明（供扩写与导演读取分析细节并转化为运镜）
+   */
+  const extractNodeVideoSource = React.useCallback((node: any) => {
+    const d = (node?.data || {}) as any;
+    const rawPosterUrl = d.imageUrl || d.originalImageUrl || d.previewUrl || d.rendered_image_url || '';
+    const heroUrl =
+      (d.heroImageUrl && !d.editedFrom ? String(d.heroImageUrl) : '') ||
+      (d.templatePoster?.heroImageUrl && !d.editedFrom ? String(d.templatePoster.heroImageUrl) : '') ||
+      rawPosterUrl;
+    const isPoster = Boolean(d.templatePoster || d.heroImageUrl);
+    const rawDetails: any[] = Array.isArray(d.templatePoster?.concept?.details) ? d.templatePoster.concept.details : [];
+    const posterDetails = rawDetails
+      .filter(item => item && typeof item.title === 'string' && item.title.trim())
+      .map(item => ({
+        title: String(item.title).trim(),
+        ...(typeof item.desc === 'string' && item.desc.trim() ? { desc: String(item.desc).trim() } : {})
+      }));
+    return {
+      id: node.id,
+      type: node.type || 'productImageNode',
+      title: d.title || d.label || d.screenTitle || node.id,
+      imageUrl: heroUrl,
+      posterImageUrl: isPoster && rawPosterUrl ? String(rawPosterUrl) : undefined,
+      posterDetails: posterDetails.length > 0 ? posterDetails : undefined,
+      assetVersionId: d.assetVersionId || d.asset_version_id || null
+    };
+  }, []);
+
   const handleOpenVideoPanel = React.useCallback((targetNode?: any, silent = false) => {
     let nodeToUse = targetNode;
     if (!nodeToUse && selectedNodeId) {
@@ -337,21 +370,27 @@ export default function CreativeCanvasPage() {
     }
 
     if (nodeToUse) {
-      const d = (nodeToUse.data || {}) as any;
-      const imgUrl = d.imageUrl || d.originalImageUrl || d.previewUrl || d.rendered_image_url || '';
-      setVideoSelectedNode({
-        id: nodeToUse.id,
-        type: nodeToUse.type || 'productImageNode',
-        title: d.title || d.label || d.screenTitle || nodeToUse.id,
-        imageUrl: imgUrl,
-        assetVersionId: d.assetVersionId || d.asset_version_id || null
-      });
+      setVideoSelectedNode(extractNodeVideoSource(nodeToUse));
     } else {
       setVideoSelectedNode(null);
     }
     if (silent) setChatVideoActive(true);
     else setIsVideoPanelOpen(true);
-  }, [selectedNodeId, nodes]);
+  }, [selectedNodeId, nodes, extractNodeVideoSource]);
+
+  // 视频面板打开期间，用户在画布上切换选中其他海报/图片节点时同步更新场景主图与底栏细节
+  React.useEffect(() => {
+    if (!isVideoPanelOpen || !selectedNodeId) return;
+    const node = nodes.find(n => n.id === selectedNodeId);
+    if (!node) return;
+    const next = extractNodeVideoSource(node);
+    if (!next.imageUrl) return;
+    setVideoSelectedNode(prev =>
+      prev?.id === next.id && prev?.imageUrl === next.imageUrl && prev?.posterImageUrl === next.posterImageUrl
+        ? prev
+        : next
+    );
+  }, [isVideoPanelOpen, selectedNodeId, nodes, extractNodeVideoSource]);
 
   const handlePlanCreated = React.useCallback((plan: any, sourceNodeId: string) => {
     const sourceNode = nodes.find(n => n.id === sourceNodeId);

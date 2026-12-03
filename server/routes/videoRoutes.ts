@@ -154,7 +154,7 @@ router.post('/api/gateway/video/generate-shot-keyframe', async (req: Request, re
   try {
     const { canvasId, shotId, prompt, referenceImageUrl, productTitle, aspectRatio } = req.body;
     // 首帧必须与视频比例一致，否则图生视频会把首帧原样塞进画面、上下或左右留黑边
-    const keyframeRatio = ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '16:9';
+    const keyframeRatio = ['21:9', '16:9', '9:16', '1:1', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '16:9';
     if (!canvasId || !prompt) {
       res.status(400).json({ error: { message: 'canvasId and prompt are required' } });
       return;
@@ -220,6 +220,8 @@ router.post('/api/gateway/video/director-brief', async (req: Request, res: Respo
       dnaSummary,
       sourceAssetVersionId,
       sourceImageUrl,
+      posterImageUrl,
+      posterDetails,
       directorModelKey,
       referenceImages,
       productTitle,
@@ -245,6 +247,16 @@ router.post('/api/gateway/video/director-brief', async (req: Request, res: Respo
       dnaSummary,
       sourceAssetVersionId,
       sourceImageUrl,
+      posterImageUrl: typeof posterImageUrl === 'string' ? posterImageUrl : undefined,
+      posterDetails: Array.isArray(posterDetails)
+        ? posterDetails
+            .filter((d: any) => d && typeof d.title === 'string' && d.title.trim())
+            .slice(0, 8)
+            .map((d: any) => ({
+              title: String(d.title).trim().slice(0, 30),
+              ...(typeof d.desc === 'string' && d.desc.trim() ? { desc: String(d.desc).trim().slice(0, 80) } : {})
+            }))
+        : undefined,
       directorModelKey,
       referenceImages,
       productTitle,
@@ -297,13 +309,24 @@ router.post('/api/gateway/video/stitch', async (req: Request, res: Response) => 
  */
 router.post('/api/gateway/video/expand-prompt', async (req: Request, res: Response) => {
   try {
-    const { mode, userPrompt, productTitle, focusPoints, imageUrl, durationSeconds, videoModelName, supportsLastFrame, directorModelKey } = req.body || {};
+    const { mode, userPrompt, productTitle, focusPoints, imageUrl, posterImageUrl, posterDetails, durationSeconds, videoModelName, supportsLastFrame, directorModelKey } = req.body || {};
+    const normalizedPosterDetails = Array.isArray(posterDetails)
+      ? posterDetails
+          .filter((d: any) => d && typeof d.title === 'string' && d.title.trim())
+          .slice(0, 8)
+          .map((d: any) => ({
+            title: String(d.title).trim().slice(0, 30),
+            ...(typeof d.desc === 'string' && d.desc.trim() ? { desc: String(d.desc).trim().slice(0, 80) } : {})
+          }))
+      : undefined;
     const result = await expandVideoPrompt({
       mode: mode === 'product_showcase' ? 'product_showcase' : 'generate_video',
       userPrompt: typeof userPrompt === 'string' ? userPrompt.slice(0, 1000) : '',
       productTitle: typeof productTitle === 'string' ? productTitle.slice(0, 200) : '',
       focusPoints: Array.isArray(focusPoints) ? focusPoints.map(String).slice(0, 12) : [],
       imageUrl: typeof imageUrl === 'string' ? imageUrl : undefined,
+      posterImageUrl: typeof posterImageUrl === 'string' ? posterImageUrl : undefined,
+      posterDetails: normalizedPosterDetails,
       durationSeconds: Number(durationSeconds) || undefined,
       videoModelName: typeof videoModelName === 'string' ? videoModelName : undefined,
       supportsLastFrame: supportsLastFrame === true,

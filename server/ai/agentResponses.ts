@@ -235,6 +235,12 @@ export async function createAgentResponse(
     });
   } catch (error: any) {
     const timedOut = error?.name === 'AbortError';
+    console.warn(`[AgentResponses] /v1/responses ${timedOut ? '超时' : '网络异常'} (${error?.message || 'unknown'})，尝试同路由 /v1/chat/completions 回退...`);
+    try {
+      return await callChatCompletionsFallback(config, input, fetchImpl);
+    } catch (chatFallbackErr: any) {
+      console.warn('[AgentResponses] 同路由 chat/completions 回退失败:', chatFallbackErr?.message);
+    }
     if (config.method1Key && config.method1Key !== config.apiKey) {
       console.warn(`[AgentResponses] 主路由请求${timedOut ? '超时' : '异常'}，正在自动无缝故障转移至备用路由 (RouterHub)...`);
       const fallbackConfig: ApiProviderConfig = {
@@ -264,6 +270,12 @@ export async function createAgentResponse(
   try {
     raw = rawText ? JSON.parse(rawText) : {};
   } catch {
+    console.warn('[AgentResponses] /v1/responses 返回非 JSON，尝试同路由 /v1/chat/completions 回退...');
+    try {
+      return await callChatCompletionsFallback(config, input, fetchImpl);
+    } catch (chatFallbackErr: any) {
+      console.warn('[AgentResponses] 同路由 chat/completions 回退失败:', chatFallbackErr?.message);
+    }
     if (config.method1Key && config.method1Key !== config.apiKey) {
       console.warn('[AgentResponses] 主路由返回非 JSON，正在自动无缝故障转移至备用路由 (RouterHub)...');
       const fallbackConfig: ApiProviderConfig = {
@@ -287,8 +299,8 @@ export async function createAgentResponse(
   }
 
   if (!response.ok) {
-    // If upstream returns 404 or 405 (e.g. TianToken / TokenMarket endpoint does not support /v1/responses), fallback to standard /v1/chat/completions
-    if (response.status === 404 || response.status === 405) {
+    // If upstream returns 404, 405 or 5xx (e.g. TianToken / TokenMarket endpoint does not support /v1/responses), fallback to standard /v1/chat/completions
+    if (response.status === 404 || response.status === 405 || response.status >= 500) {
       console.warn(`[AgentResponses] Provider endpoint returned ${response.status}, attempting chat/completions fallback for model ${input.model}`);
       try {
         return await callChatCompletionsFallback(config, input, fetchImpl);
@@ -338,15 +350,18 @@ async function callChatCompletionsFallback(
   }
 
   const model = assertSafeAgentModel(input.model);
+  const schemaInstruction = input.schema
+    ? `\n\n【严格 JSON Schema 约束（必须 100% 遵守）】\n只输出一个合法的 JSON 对象，不要包含 Markdown 代码块或任何解释文字。JSON 必须严格满足以下 Schema：\n${JSON.stringify(input.schema.schema)}`
+    : '';
   const messages = [
-    { role: 'system', content: input.instructions },
+    { role: 'system', content: `${input.instructions}${schemaInstruction}` },
     { role: 'user', content: input.input }
   ];
 
   const body: Record<string, any> = {
     model,
     messages,
-    max_tokens: input.maxOutputTokens ?? 8192,
+    max_tokens: input.maxOutputTokens ?? 12000,
     temperature: 0.3
   };
 
@@ -356,14 +371,41 @@ async function callChatCompletionsFallback(
     };
   }
 
-  const res = await fetchImpl(chatEndpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(body)
-  });
+  let res: globalThis.Response | undefined;
+  let lastFetchErr: any;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180000);
+    try {
+      res = await fetchImpl(chatEndpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+      break;
+    } catch (err: any) {
+      lastFetchErr = err;
+      if (attempt === 0) {
+        console.warn(`[AgentResponses] chat/completions 网络异常，重试一次 (${model}):`, err?.message || err);
+        continue;
+      }
+      throw new AgentResponsesError(
+        err?.name === 'AbortError' ? 'Chat Completions 请求超时' : 'Chat Completions 网络请求失败',
+        err?.name === 'AbortError' ? 'PROVIDER_TIMEOUT' : 'PROVIDER_NETWORK_ERROR',
+        502,
+        true
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!res) {
+    throw new AgentResponsesError(lastFetchErr?.message || 'Chat Completions 网络请求失败', 'PROVIDER_NETWORK_ERROR', 502, true);
+  }
 
   const rawText = await res.text();
   let raw: any = {};

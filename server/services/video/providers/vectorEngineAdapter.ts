@@ -1,9 +1,17 @@
 // server/services/video/providers/vectorEngineAdapter.ts
 import crypto from 'crypto';
-import { resolveVideoCapability, validateVideoSettings, resolveVideoProtocol, VideoProtocol } from '../videoCapabilityRegistry';
+import {
+  resolveVideoCapability,
+  validateVideoSettings,
+  resolveVideoProtocol,
+  normalizeResolutionForCapability,
+  MINIMAX_H3_RATIOS,
+  VideoProtocol
+} from '../videoCapabilityRegistry';
 import { VideoSettings } from '../../../../src/types/creativeCanvasVideo';
 import { resolveApiConfig } from '../../../ai/providerConfig';
 import { VideoSourceImageResolver } from '../videoSourceImageResolver';
+import { stripPosterTextPreservation } from '../videoDirectorService';
 
 // 上游请求超时：提交可能较慢（同步直出模型），查询应快速失败以免拖住轮询
 const SUBMIT_TIMEOUT_MS = 90_000;
@@ -67,14 +75,43 @@ export interface NormalizedVideoInput {
   settings: VideoSettings;
 }
 
-/** 豆包多参考图上限（sd-2.0 最多 9 张，sd-2.5 最多 30 张；统一按 9 张收口） */
+/** 豆包/MiniMax 多参考图上限（MiniMax-H3 与 sd-2.0 均最多 9 张，sd-2.5 最多 30 张；统一按 9 张收口） */
 export const MAX_MULTI_REFERENCE_IMAGES = 9;
 
+const MINIMAX_FRAME_BOUNDS = { minEdge: 256, minAspect: 0.4, maxAspect: 2.5 } as const;
+const MINIMAX_REF_BOUNDS = { minEdge: 256, minAspect: 0.4, maxAspect: 2.5, skipLetterboxCrop: true } as const;
+
+function normalizeMinimaxRatio(ratio?: string, fallback: string = 'adaptive'): string {
+  const trimmed = String(ratio || '').trim();
+  return (MINIMAX_H3_RATIOS as readonly string[]).includes(trimmed) ? trimmed : fallback;
+}
+
 /**
- * 豆包兼容格式的多参考图请求体：上游（火山）要求每张图标注 role，多参考图用 reference_image；
- * 只放 metadata.ratio 时出过竖屏，顶层再放一份 ratio。
+ * 多参考图请求体（按模型协议区分）：
+ * - MiniMax-H3（tokenmarket 510429609e0）: 顶层 images 数组 + metadata{resolution 768P/2K, ratio, aigc_watermark}
+ * - 豆包兼容格式：上游（火山）要求每张图标注 role=reference_image，顶层与 metadata 双写 ratio
  */
 export function buildMultiReferenceRequest(exactModelId: string, input: NormalizedVideoInput, imageUrls: string[]): SubmitRequest {
+  if (resolveVideoProtocol(exactModelId) === 'minimax') {
+    const capability = resolveVideoCapability(exactModelId);
+    const resolution = normalizeResolutionForCapability(capability, input.settings.resolution);
+    const ratio = normalizeMinimaxRatio(input.settings.ratio, 'adaptive');
+    return {
+      path: '/v1/video/generations',
+      body: {
+        model: exactModelId,
+        prompt: stripPosterTextPreservation(input.prompt),
+        ...(input.settings.durationSeconds ? { duration: input.settings.durationSeconds } : {}),
+        images: imageUrls,
+        metadata: {
+          resolution: resolution === '2K' ? '2K' : '768P',
+          ratio,
+          aigc_watermark: false
+        }
+      }
+    };
+  }
+
   const ratio = input.settings.ratio || '16:9';
   return {
     path: '/v1/video/generations',
@@ -133,7 +170,7 @@ const SUCCEEDED_STATUSES = new Set(['succeeded', 'success', 'completed', 'done']
 const FAILED_STATUSES = new Set(['failed', 'failure', 'error']);
 const CANCELLED_STATUSES = new Set(['cancelled', 'canceled']);
 const EXPIRED_STATUSES = new Set(['expired', 'timeout']);
-const QUEUED_STATUSES = new Set(['queued', 'pending', 'submitted']);
+const QUEUED_STATUSES = new Set(['queued', 'pending', 'submitted', 'preparing', 'queueing']);
 
 /**
  * 按 tokenmarket.apifox.cn 文档为各模型族构造创建任务请求：
@@ -155,25 +192,30 @@ function buildSubmitRequest(
   const duration = input.settings.durationSeconds || 5;
   const ratio = input.settings.ratio || '16:9';
   const generateAudio = input.settings.audioMode === 'native';
+  // 兜底剔除历史缓存分镜中可能残留的“保留已有文字/海报排版”指令
+  const sanitizedPrompt = stripPosterTextPreservation(input.prompt);
 
   switch (protocol) {
-    case 'minimax':
+    case 'minimax': {
+      const minimaxRatio = normalizeMinimaxRatio(input.settings.ratio, 'adaptive');
       return {
         path: '/v1/video/generations',
         body: {
           model: exactModelId,
-          prompt: input.prompt,
+          prompt: sanitizedPrompt,
           duration,
           // 首帧/首尾帧场景与 images 参考图场景互斥（混用会被上游 2013 拒绝），图生视频只走首帧
           metadata: {
-            // 平台档位为 768P / 2K，画面比例由输入图片决定
+            // 平台档位为 768P / 2K；adaptive 时默认由输入图片决定画幅，显式选定非 adaptive 比例时透传 ratio
             resolution: resolution === '1080p' || resolution === '2k' ? '2K' : '768P',
+            ...(minimaxRatio !== 'adaptive' ? { ratio: minimaxRatio } : {}),
             aigc_watermark: false,
             first_frame: firstFrameUrl,
             ...(lastFrameUrl ? { last_frame: lastFrameUrl } : {})
           }
         }
       };
+    }
     case 'grok':
       return {
         path: '/v1/videos/generations',
@@ -251,13 +293,14 @@ function buildSubmitRequest(
 }
 
 function extractTaskId(data: any): string | undefined {
+  // 词元流墟 /v1/video/generations 规范：GET /v1/videos/{task_id} 以创建返回的 task_id 为准，优先于内部记录 id
   return (
-    data?.data?.id ||
-    data?.id ||
     data?.task_id ||
-    data?.request_id ||
     data?.data?.task_id ||
     data?.output?.task_id ||
+    data?.data?.id ||
+    data?.id ||
+    data?.request_id ||
     undefined
   );
 }
@@ -313,9 +356,20 @@ export class VectorEngineVideoAdapter {
       if (n > MAX_MULTI_REFERENCE_IMAGES) return { valid: false, error: `多参考图最多 ${MAX_MULTI_REFERENCE_IMAGES} 张，当前 ${n} 张` };
       return validateVideoSettings(capability, input.settings, 0);
     }
-    // 尾帧单独按 first_last_frame 能力校验，不占参考图名额
+    // 尾帧单独按 first_last_frame 能力校验，不占单帧参考图名额
+    const rawLastFrame = input.lastFrameImageUrl
+      || (input.sourceImageUrl ? input.referenceImageUrls?.[0] : input.referenceImageUrls?.[1]);
+    if (rawLastFrame && !capability.modes.includes('first_last_frame')) {
+      return {
+        valid: false,
+        error: `模型 ${capability.displayName} 不支持首尾帧，请切换 MiniMax-H3 或去掉尾帧`
+      };
+    }
     const count = (input.referenceImageUrls?.length || 0) + (input.sourceImageUrl ? 1 : 0);
-    return validateVideoSettings(capability, input.settings, count);
+    const effectiveCount = !input.lastFrameImageUrl && count === 2 && capability.modes.includes('first_last_frame')
+      ? 1
+      : count;
+    return validateVideoSettings(capability, input.settings, effectiveCount);
   }
 
   private static async postJson(target: ApiTarget, path: string, body: Record<string, any>, idempotencyKey: string) {
@@ -361,10 +415,14 @@ export class VectorEngineVideoAdapter {
     let request: SubmitRequest;
     const protocol = resolveVideoProtocol(capability.exactModelId);
     if (input.referenceMode === 'multi_reference') {
-      // 参考图原样转公网直链（不按画幅补边：参考图不是首帧，补边会把细节特写变成带边的小图）
+      // 参考图转公网直链（不按固定画幅补边；MiniMax-H3 额外保障宽高 [256, 5760] 与宽高比 [0.4, 2.5]）
       const urls: string[] = [];
       for (const raw of input.referenceImageUrls || []) {
-        urls.push(await VideoSourceImageResolver.resolveToPublicUrl(raw));
+        urls.push(
+          protocol === 'minimax'
+            ? await VideoSourceImageResolver.resolveFrameForRatio(raw, 'adaptive', MINIMAX_REF_BOUNDS)
+            : await VideoSourceImageResolver.resolveToPublicUrl(raw)
+        );
       }
       request = buildMultiReferenceRequest(capability.exactModelId, input, urls);
     } else {
@@ -395,10 +453,13 @@ export class VectorEngineVideoAdapter {
     }
 
     // 无论来自画布相对路径、本地 asset 还是 Base64，均统一转换为上游可下载的公网直链；
-    // 同时补边到目标画幅，避免上游裁切首帧后自行脑补被裁掉的产品部分
-    const frameRatio = input.settings.ratio;
-    const firstFrameUrl = await VideoSourceImageResolver.resolveFrameForRatio(rawImageUrl, frameRatio);
-    const lastFrameUrl = rawLastFrame ? await VideoSourceImageResolver.resolveFrameForRatio(rawLastFrame, frameRatio) : undefined;
+    // MiniMax-H3 在 adaptive（随底图）模式下不强行补边为 16:9，仅保障 [256, 5760]px 与 [0.4, 2.5] 宽高比边界
+    const isMinimax = protocol === 'minimax';
+    const effectiveRatio = isMinimax ? normalizeMinimaxRatio(input.settings.ratio, 'adaptive') : input.settings.ratio;
+    const padRatio = effectiveRatio === 'adaptive' ? undefined : effectiveRatio;
+    const bounds = isMinimax ? MINIMAX_FRAME_BOUNDS : undefined;
+    const firstFrameUrl = await VideoSourceImageResolver.resolveFrameForRatio(rawImageUrl, padRatio, bounds);
+    const lastFrameUrl = rawLastFrame ? await VideoSourceImageResolver.resolveFrameForRatio(rawLastFrame, padRatio, bounds) : undefined;
 
     return buildSubmitRequest(protocol, capability.exactModelId, input, firstFrameUrl, lastFrameUrl, idempotencyKey);
   }
@@ -482,6 +543,10 @@ export class VectorEngineVideoAdapter {
     const durationMs = record.duration_ms ? Number(record.duration_ms) : (isNaN(durationSec) ? undefined : durationSec * 1000);
 
     if (SUCCEEDED_STATUSES.has(rawStatus) || (!rawStatus && videoUrl)) {
+      if (!videoUrl) {
+        // HTTP 200 + status=completed 但 metadata.url 尚未就绪时保持 running 继续轮询，防止提前终止或静默卡死
+        return { providerTaskId, status: 'running', progressPercent: 95 };
+      }
       return { providerTaskId, status: 'succeeded', progressPercent: 100, videoUrl, posterUrl, durationMs };
     }
     if (FAILED_STATUSES.has(rawStatus) || EXPIRED_STATUSES.has(rawStatus)) {
@@ -572,6 +637,7 @@ export class VectorEngineVideoAdapter {
     ];
     const endpointsToTry = Array.from(new Set([...primaryEndpoints, ...legacyEndpoints]));
 
+    let pendingWithoutUrl: NormalizedProviderStatus | null = null;
     for (const url of endpointsToTry) {
       try {
         // 查询是幂等 GET，网络抖动时直接重试
@@ -587,8 +653,10 @@ export class VectorEngineVideoAdapter {
           : data;
         const normalized = this.normalizeRecord(providerTaskId, record);
         if (normalized) {
-          if (normalized.status === 'succeeded' && !normalized.videoUrl) {
-            console.warn(`[VectorEngineVideoAdapter] Task ${providerTaskId} succeeded without a recognizable video URL:`, JSON.stringify(data).slice(0, 500));
+          if (normalized.status === 'running' && normalized.progressPercent === 95) {
+            console.warn(`[VectorEngineVideoAdapter] Task ${providerTaskId} reported completed status without metadata.url yet, keeping polling:`, JSON.stringify(data).slice(0, 300));
+            pendingWithoutUrl = normalized;
+            continue;
           }
           return normalized;
         }
@@ -597,7 +665,7 @@ export class VectorEngineVideoAdapter {
       }
     }
 
-    return { providerTaskId, status: 'running', progressPercent: 40 };
+    return pendingWithoutUrl || { providerTaskId, status: 'running', progressPercent: 40 };
   }
 
   /**

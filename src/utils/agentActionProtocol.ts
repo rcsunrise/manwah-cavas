@@ -219,7 +219,7 @@ function normalizeParams(raw: any): AgentActionParams | undefined {
       if (params.videoStyle !== 'single_take') params.videoStyle = 'outline';
     }
   }
-  if (typeof raw.videoRatio === 'string' && /^(16:9|9:16|1:1|4:3|3:4)$/.test(raw.videoRatio.trim())) params.videoRatio = raw.videoRatio.trim();
+  if (typeof raw.videoRatio === 'string' && /^(adaptive|21:9|16:9|9:16|1:1|4:3|3:4)$/.test(raw.videoRatio.trim())) params.videoRatio = raw.videoRatio.trim();
   if (typeof raw.referenceImageUrl === 'string' && /^(https:\/\/|\/api\/canvases\/assets\/)/.test(raw.referenceImageUrl.trim())) {
     params.referenceImageUrl = raw.referenceImageUrl.trim().slice(0, 2000);
   }

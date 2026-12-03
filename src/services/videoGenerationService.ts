@@ -117,11 +117,13 @@ export class VideoGenerationService {
     productTitle?: string;
     focusPoints?: string[];
     imageUrl?: string;
+    posterImageUrl?: string;
+    posterDetails?: Array<{ title: string; desc?: string }>;
     durationSeconds?: number;
     videoModelName?: string;
     supportsLastFrame?: boolean;
     directorModelKey?: string;
-  }): Promise<{ prompt: string; suggestedFocusPoints: string[]; model: string; usedImage: boolean }> {
+  }): Promise<{ prompt: string; suggestedFocusPoints: string[]; model: string; usedImage: boolean; usedPosterDetails?: boolean }> {
     const res = await fetch('/api/gateway/video/expand-prompt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
