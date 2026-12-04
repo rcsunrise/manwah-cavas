@@ -71,7 +71,7 @@ export const AgentComposer: React.FC<AgentComposerProps> = ({
   // 输入框高度：拖上方的把手往上拉可以放大（写长需求时），双击恢复，记住上次高度
   const INPUT_MIN_H = 52;
   const INPUT_DEFAULT_H = 52;
-  const clampInputH = (h: number) => Math.round(Math.min(Math.max(h, INPUT_MIN_H), Math.max(120, Math.min(520, window.innerHeight * 0.6))));
+  const clampInputH = (h: number) => Math.round(Math.min(Math.max(h, INPUT_MIN_H), Math.max(120, Math.min(900, window.innerHeight * 0.7))));
   const [inputH, setInputH] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('creative-canvas:agent-input-height'));
@@ -310,7 +310,23 @@ export const AgentComposer: React.FC<AgentComposerProps> = ({
   };
 
   return (
-    <div className="p-3 border-t border-[#E5E0D8] bg-white/90 backdrop-blur-md shrink-0 space-y-2">
+    <div className="relative p-3 border-t border-[#E5E0D8] bg-white/90 backdrop-blur-md shrink-0 space-y-2">
+      {/* 对话区与输入区的分界线：整条可往上拉放大输入框，双击恢复 */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="拖动分界线调整输入框高度"
+        title="往上拉放大输入框，双击恢复"
+        onPointerDown={handleInputResizeStart}
+        onDoubleClick={() => {
+          setInputH(INPUT_DEFAULT_H);
+          try { localStorage.setItem('creative-canvas:agent-input-height', String(INPUT_DEFAULT_H)); } catch {}
+        }}
+        className="absolute -top-2 left-0 right-0 h-4 z-20 cursor-ns-resize touch-none group/divider flex items-center justify-center"
+      >
+        <div className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-transparent group-hover/divider:bg-[#B28C5A]/50 transition-colors" />
+        <div className="relative w-10 h-1.5 rounded-full bg-stone-300 group-hover/divider:bg-[#B28C5A] transition-colors" />
+      </div>
       {quickActions.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] pb-0.5">
           {quickActions.map(action => (
