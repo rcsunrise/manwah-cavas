@@ -1092,7 +1092,7 @@ export const VideoCreationPanel: React.FC<VideoCreationPanelProps> = ({
       className={
         panelPos
           ? `fixed bg-white border border-neutral-200 rounded-xl shadow-2xl z-40 flex flex-col font-sans overflow-hidden ${isDraggingPanel || isResizingPanel ? 'ring-2 ring-purple-300' : ''}`
-          : 'fixed top-14 right-0 bottom-0 w-[440px] bg-white border-l border-neutral-200 shadow-2xl z-40 flex flex-col font-sans'
+          : 'fixed top-14 right-0 bottom-0 w-[min(440px,100vw)] bg-white border-l border-neutral-200 shadow-2xl z-40 flex flex-col font-sans'
       }
       style={{
         ...(panelPos ? { left: panelPos.x, top: panelPos.y, width: panelSize.w, height: panelSize.h } : {}),

@@ -106,9 +106,9 @@ export const WorkflowHeader: React.FC<WorkflowHeaderProps> = ({
 
   // 头部层级需高于视频面板（fixed z-40），否则“更多”下拉菜单会被面板盖住
   return (
-    <header className="h-14 bg-white/90 backdrop-blur-md border-b border-[#E5E0D8] px-3 md:px-5 flex items-center gap-3 shrink-0 z-50 select-none">
+    <header className="h-14 bg-white/90 backdrop-blur-md border-b border-[#E5E0D8] px-2 sm:px-3 md:px-5 flex items-center gap-2 sm:gap-3 shrink-0 z-50 select-none">
       {/* 左：返回 + 画布身份 + 状态（DNA / 保存），状态紧挨着它描述的对象 */}
-      <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-0">
+      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 basis-0">
         <button
           onClick={() => navigate('/manwah')}
           className="shrink-0 w-8 h-8 rounded-xl bg-stone-100 hover:bg-[#F9F5EF] text-stone-700 hover:text-[#B28C5A] flex items-center justify-center transition-all"
@@ -118,11 +118,11 @@ export const WorkflowHeader: React.FC<WorkflowHeaderProps> = ({
         </button>
 
         <div className="flex items-center gap-2 min-w-0">
-          <div className="shrink-0 w-7 h-7 rounded-lg bg-[#F9F5EF] text-[#B28C5A] flex items-center justify-center border border-[#E5E0D8]">
+          <div className="hidden sm:flex shrink-0 w-7 h-7 rounded-lg bg-[#F9F5EF] text-[#B28C5A] items-center justify-center border border-[#E5E0D8]">
             <LayoutGrid className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h1 className="font-serif font-bold text-sm text-[#2C2A29] whitespace-nowrap">视觉企划画布</h1>
+            <h1 className="font-serif font-bold text-sm text-[#2C2A29] truncate" title="视觉企划画布">视觉企划画布</h1>
             <p className="text-[10px] text-stone-400 font-sans truncate" title={workspaceName}>{workspaceName}</p>
           </div>
         </div>
@@ -199,7 +199,7 @@ export const WorkflowHeader: React.FC<WorkflowHeaderProps> = ({
       </div>
 
       {/* 右：版本相关 + 主操作 + 更多（低频文件操作收进菜单） */}
-      <div className="flex items-center justify-end gap-2 flex-1 basis-0 min-w-0">
+      <div className="flex items-center justify-end gap-1 sm:gap-2 flex-1 basis-0 min-w-0">
         <button
           onClick={onOpenHistoryModal}
           className="shrink-0 px-2.5 py-1.5 rounded-xl text-stone-700 hover:bg-stone-100 text-xs font-bold transition-all flex items-center gap-1.5"
