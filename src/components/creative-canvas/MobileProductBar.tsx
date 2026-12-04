@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, ChevronUp, Loader2, Plus, RotateCw, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, ChevronUp, Image as ImageIcon, Loader2, Maximize2, Minus, Plus, RotateCw, Sparkles, Upload, X } from 'lucide-react';
 import {
   ProductImageNodeData,
   COFFEE_TABLE_SERIES_OPTIONS,
@@ -19,6 +19,8 @@ interface MobileProductBarProps {
   products: MobileProduct[];
   /** 选了图：没有主产品图时做主产品（提取 DNA），已有就加为新产品 */
   onAddProduct: (file: File) => void;
+  /** 可见区域太矮（键盘弹出）时只藏起顶部产品条，弹层照常 */
+  hideBar?: boolean;
 }
 
 const thumb = (url?: string) => (url && url.startsWith('http') ? toThumbnailUrl(url) : url || '');
@@ -36,12 +38,14 @@ const statusLabel = (d: ProductImageNodeData): string | null => {
  * 手机端“当前产品”条：画布上的产品节点在手机上看不到，这里列出来，
  * 点开底部弹层做节点上的那些操作（搭配茶几、细节图、海报文案、出海报），回调全部复用节点自己的。
  */
-export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, onAddProduct }) => {
+export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, onAddProduct, hideBar = false }) => {
   const addInputRef = useRef<HTMLInputElement>(null);
   const detailInputRef = useRef<HTMLInputElement>(null);
   const pickSlotRef = useRef(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
   // 选图后压缩 + 上传要好几秒，节点出来之前先显示一个“上传中”占位
   const [pendingAdds, setPendingAdds] = useState(0);
 
@@ -81,17 +85,40 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
   );
 
   if (visible.length === 0 && pendingAdds === 0) {
+    // 和画布上空的“产品主图”节点一个样子：标题 + 待上传 + 虚线上传区
     return (
-      <div className="shrink-0 px-3 py-2 bg-[#FDFBF7] border-b border-[#E5E0D8]">
+      <div className={`${hideBar ? 'hidden' : ''} shrink-0 px-3 py-2 bg-[#FDFBF7] border-b border-[#E5E0D8]`}>
         {addInput}
-        <button
-          type="button"
-          onClick={() => addInputRef.current?.click()}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#B28C5A] text-white text-sm font-bold active:bg-[#8C6F43]"
-        >
-          <Camera className="w-4 h-4" />
-          拍照或从相册上传产品主图
-        </button>
+        <div className="rounded-2xl bg-white border border-[#E5E0D8] p-3">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-[#F9F5EF] text-[#B28C5A] flex items-center justify-center border border-[#E5E0D8]/50">
+                <ImageIcon className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-serif font-bold text-xs text-[#2C2A29]">产品主图</p>
+                <p className="text-[10px] text-stone-400">未上传</p>
+              </div>
+            </div>
+            <span className="text-[10px] text-stone-400 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200 font-medium">待上传</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => addInputRef.current?.click()}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 border-dashed border-[#E5E0D8] bg-[#FAF8F5] active:border-[#B28C5A] active:bg-[#F9F5EF] text-left"
+          >
+            <span className="shrink-0 w-9 h-9 rounded-full bg-white shadow-sm border border-[#E5E0D8] text-[#B28C5A] flex items-center justify-center">
+              <Upload className="w-4 h-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-[#2C2A29]">拍照或从相册上传产品主图</span>
+              <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#B28C5A] font-medium">
+                <Sparkles className="w-3 h-3" />
+                上传后自动提取立体 DNA
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -103,12 +130,34 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
     return list;
   })();
   const copy = d?.posterCopy || {};
+  const copyFilledCount =
+    (copy.title?.trim() ? 1 : 0) +
+    (copy.body?.trim() ? 1 : 0) +
+    (copy.details || []).filter(x => x && (x.title?.trim() || x.desc?.trim())).length;
+  const setDetailCopy = (i: number, key: 'title' | 'desc', value: string) => {
+    const list = Array.isArray(copy.details) ? [...copy.details] : [];
+    while (list.length <= i) list.push(null);
+    list[i] = { ...(list[i] || {}), [key]: value };
+    d?.onPosterCopyChange?.({ details: list });
+  };
   const field =
     'w-full rounded-lg border border-[#E5E0D8] bg-white px-2.5 py-2 text-[16px] text-[#2C2A29] placeholder:text-stone-300 focus:outline-none focus:border-[#B28C5A] resize-none';
+  const smallField =
+    'w-full rounded-md border border-[#E5E0D8] bg-white px-1.5 py-1 text-[16px] leading-tight text-[#2C2A29] placeholder:text-stone-300 focus:outline-none focus:border-[#B28C5A] resize-none';
+  const dims = d?.dimensions?.width && d?.dimensions?.height ? `${d.dimensions.width}×${d.dimensions.height}` : null;
+  const statusPill = (x: ProductImageNodeData) => {
+    if (x.status === 'uploading')
+      return <span className="flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-medium border border-amber-200"><Loader2 className="w-3 h-3 animate-spin" /> 上传中</span>;
+    if (x.status === 'error')
+      return <span className="text-[11px] text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200 font-medium">上传失败</span>;
+    if (x.status === 'analyzing' || x.dnaStatus === 'analyzing')
+      return <span className="flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-medium border border-amber-200"><Loader2 className="w-3 h-3 animate-spin" /> DNA分析中</span>;
+    return <span className="flex items-center gap-1 text-[11px] text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md font-medium border border-emerald-200"><CheckCircle2 className="w-3 h-3 text-emerald-500" /> 已就绪</span>;
+  };
 
   return (
     <>
-      <div className="shrink-0 px-3 py-2 bg-[#FDFBF7] border-b border-[#E5E0D8] flex items-center gap-2 overflow-x-auto">
+      <div className={`${hideBar ? 'hidden' : 'flex'} shrink-0 px-3 py-2 bg-[#FDFBF7] border-b border-[#E5E0D8] items-center gap-2 overflow-x-auto`}>
         {addInput}
         <span className="text-[11px] font-bold text-stone-500 shrink-0">产品</span>
         {visible.map(p => {
@@ -156,28 +205,83 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
       {open && d && (
         <div className="fixed inset-0 z-[60] flex flex-col justify-end" role="dialog" aria-label="产品设置">
           <div className="absolute inset-0 bg-black/40" onClick={() => setOpenId(null)} />
-          <div className="relative max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-[#FDFBF7] pb-[calc(env(safe-area-inset-bottom)+12px)] shadow-2xl">
-            <div className="sticky top-0 z-10 bg-[#FDFBF7] px-4 pt-2 pb-3 border-b border-[#E5E0D8]">
+          <div className="relative max-h-[88dvh] overflow-y-auto rounded-t-2xl bg-white pb-[calc(env(safe-area-inset-bottom)+12px)] shadow-2xl">
+            {/* 头部：和画布节点一样的图标 + 标题 + 文件名 + 状态 */}
+            <div className="sticky top-0 z-10 bg-white px-4 pt-2 pb-2.5 border-b border-[#E5E0D8]/60">
               <div className="mx-auto w-10 h-1 rounded-full bg-stone-300 mb-2" />
-              <div className="flex items-center gap-3">
-                <img src={thumb(d.imageUrl)} alt="" className="w-14 h-14 rounded-xl object-cover border border-[#E5E0D8] bg-white" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-[#2C2A29]">{open.isMain ? '主产品' : '产品'}</p>
-                  <p className="text-[11px] text-stone-400 truncate">{statusLabel(d) || d.fileName || '已就绪'}</p>
+              <div className="flex items-center gap-2">
+                <div className="shrink-0 w-8 h-8 rounded-lg bg-[#F9F5EF] text-[#B28C5A] flex items-center justify-center border border-[#E5E0D8]/50">
+                  <ImageIcon className="w-4 h-4" />
                 </div>
-                <button type="button" onClick={() => setOpenId(null)} className="w-9 h-9 rounded-xl flex items-center justify-center text-stone-500 active:bg-[#F4EFE6]" aria-label="关闭">
+                <div className="min-w-0 flex-1">
+                  <p className="font-serif font-bold text-sm text-[#2C2A29]">{open.isMain ? '产品主图' : '产品图'}</p>
+                  <p className="text-[11px] text-stone-400 truncate">{d.fileName || 'product_photo.jpg'}</p>
+                </div>
+                {statusPill(d)}
+                <button type="button" onClick={() => setOpenId(null)} className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center text-stone-500 active:bg-[#F4EFE6]" aria-label="关闭">
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            <div className="px-4 pt-3 space-y-4">
+            <div className="px-4 pt-3 space-y-3">
+              {/* 大图预览：尺寸 / 大小角标，点图看原图 */}
+              {d.imageUrl && (
+                <div className="relative w-full h-52 bg-stone-900/5 rounded-xl overflow-hidden border border-[#E5E0D8]/80 flex items-center justify-center">
+                  <button type="button" onClick={() => setPreviewUrl(d.imageUrl || null)} className="w-full h-full" aria-label="放大查看">
+                    <img src={thumb(d.imageUrl)} onError={e => { if (e.currentTarget.src !== d.imageUrl) e.currentTarget.src = d.imageUrl!; }} alt="" className="w-full h-full object-contain p-2" />
+                  </button>
+                  {dims && <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-mono">{dims}</span>}
+                  {d.fileSize && <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-mono">{d.fileSize}</span>}
+                  <div className="absolute top-2 right-2 flex gap-1.5">
+                    <button type="button" onClick={() => setPreviewUrl(d.imageUrl || null)} className="px-2 py-1 rounded-lg bg-white/90 text-stone-800 text-[11px] font-medium flex items-center gap-1 shadow">
+                      <Maximize2 className="w-3.5 h-3.5 text-[#B28C5A]" /> 放大
+                    </button>
+                    {open.isMain && d.onUpload && (
+                      <button type="button" onClick={() => replaceInputRef.current?.click()} className="px-2 py-1 rounded-lg bg-[#B28C5A] text-white text-[11px] font-medium flex items-center gap-1 shadow">
+                        <Upload className="w-3.5 h-3.5" /> 更换
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    ref={replaceInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (f) d.onUpload?.(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* 这张产品图自己的 DNA / 是否企划对象 */}
+              {(d.dnaStatus || d.isPlanTarget) && d.imageUrl && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#F9F5EF] border border-[#E5E0D8]/70 text-[11px]">
+                  <span className="min-w-0 truncate text-stone-600">
+                    {d.dnaStatus === 'analyzing' ? (
+                      <span className="text-amber-700">DNA 提取中…</span>
+                    ) : d.dnaStatus === 'error' ? (
+                      <span className="text-rose-600">DNA 提取失败，点“重新分析”重试</span>
+                    ) : d.dna ? (
+                      <>
+                        <span className="font-bold text-[#8C6F43]">DNA</span>{' '}
+                        {[d.dna.primaryColor, d.dna.subcategory || d.dna.category].filter(Boolean).join(' · ')}
+                      </>
+                    ) : (
+                      <span className="text-stone-400">{d.isMainProduct ? '主产品 · DNA 已提取' : '生成企划时自动提取 DNA'}</span>
+                    )}
+                  </span>
+                  {d.isPlanTarget && <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#B28C5A] text-white font-bold">企划对象</span>}
+                </div>
+              )}
+
               {d.onCoffeeTableSeriesChange && (
-                <section>
-                  <p className="text-xs font-bold text-[#2C2A29] mb-1.5">
-                    搭配茶几 <span className="font-normal text-stone-400">选系列就从该系列真实茶几里匹配</span>
-                  </p>
-                  <div className="flex rounded-xl border border-[#E5E0D8] overflow-hidden">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-[#2C2A29] shrink-0">搭配茶几</span>
+                  <div className="flex flex-1 rounded-xl border border-[#E5E0D8] overflow-hidden">
                     {COFFEE_TABLE_SERIES_OPTIONS.map(opt => {
                       const active = (d.coffeeTableSeries || '') === opt.id;
                       return (
@@ -185,14 +289,35 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
                           key={opt.id || 'random'}
                           type="button"
                           onClick={() => d.onCoffeeTableSeriesChange?.(opt.id)}
-                          className={`flex-1 py-2.5 text-[13px] font-bold ${active ? 'bg-[#B28C5A] text-white' : 'bg-white text-stone-500'}`}
+                          className={`flex-1 py-2 text-[13px] font-bold ${active ? 'bg-[#B28C5A] text-white' : 'bg-white text-stone-500'}`}
                         >
                           {opt.label}
                         </button>
                       );
                     })}
                   </div>
-                </section>
+                </div>
+              )}
+
+              {/* 海报文案：标题 + 正文，和节点上“填写文案”展开的内容一致 */}
+              {d.onPosterCopyChange && copyOpen && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-[#2C2A29]">海报文案 <span className="font-normal text-stone-400">选填，空着由 AI 写</span></p>
+                  <input
+                    className={field}
+                    value={copy.title || ''}
+                    maxLength={POSTER_COPY_LIMITS.title}
+                    placeholder={`标题（≤${POSTER_COPY_LIMITS.title} 字，如“曜境”）`}
+                    onChange={e => d.onPosterCopyChange?.({ title: e.target.value })}
+                  />
+                  <textarea
+                    className={field}
+                    rows={2}
+                    value={copy.body || ''}
+                    placeholder={`正文：第一行副标题（≤${POSTER_COPY_LIMITS.subtitle} 字），第二行灵感小字（≤${POSTER_COPY_LIMITS.inspiration} 字）`}
+                    onChange={e => d.onPosterCopyChange?.({ body: e.target.value })}
+                  />
+                </div>
               )}
 
               {d.onDetailImageUpload && (
@@ -221,54 +346,88 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
                       细节图 <span className="font-normal text-stone-400">{detailSlots.filter(Boolean).length}/{detailSlots.length} · 海报底部 {detailSlots.length} 格</span>
                     </p>
                     <div className="flex items-center gap-1">
+                      {d.onPosterCopyChange && (
+                        <button
+                          type="button"
+                          onClick={() => setCopyOpen(v => !v)}
+                          className={`h-8 px-2 rounded-lg border text-[12px] font-bold whitespace-nowrap ${copyOpen ? 'border-[#B28C5A] text-[#8C6F43] bg-[#F9F5EF]' : 'border-[#E5E0D8] text-stone-600 bg-white'}`}
+                        >
+                          {copyOpen ? '收起文案' : copyFilledCount ? `文案 ${copyFilledCount}` : '填写文案'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={detailSlots.length <= DETAIL_SLOTS_MIN}
                         onClick={() => d.onDetailSlotsChange?.(detailSlots.length - 1)}
-                        className="w-8 h-8 rounded-lg border border-[#E5E0D8] bg-white text-stone-600 disabled:opacity-30"
+                        className="w-8 h-8 rounded-lg border border-[#E5E0D8] bg-white text-stone-600 flex items-center justify-center disabled:opacity-30"
                         aria-label="减少一格"
-                      >−</button>
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
                       <button
                         type="button"
                         disabled={detailSlots.length >= DETAIL_SLOTS_MAX}
                         onClick={() => d.onDetailSlotsChange?.(detailSlots.length + 1)}
-                        className="w-8 h-8 rounded-lg border border-[#E5E0D8] bg-white text-stone-600 disabled:opacity-30"
+                        className="w-8 h-8 rounded-lg border border-[#E5E0D8] bg-white text-stone-600 flex items-center justify-center disabled:opacity-30"
                         aria-label="增加一格"
-                      >+</button>
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {detailSlots.map((url, i) => (
-                      <div key={i} className="relative aspect-square">
-                        <button
-                          type="button"
-                          onClick={() => { pickSlotRef.current = i; detailInputRef.current?.click(); }}
-                          className={`w-full h-full rounded-xl overflow-hidden border ${url ? 'border-[#E5E0D8]' : 'border-dashed border-[#E5E0D8] bg-[#FAF8F5]'}`}
-                          aria-label={url ? `更换细节 ${i + 1}` : `添加细节 ${i + 1}`}
-                        >
-                          {url ? (
-                            <img src={thumb(url)} onError={e => { if (e.currentTarget.src !== url) e.currentTarget.src = url; }} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="w-full h-full flex flex-col items-center justify-center text-stone-400">
-                              <Plus className="w-5 h-5" />
-                              <span className="text-[11px]">细节 {i + 1}</span>
-                            </span>
-                          )}
-                          {url?.startsWith('blob:') && (
-                            <span className="absolute inset-0 bg-white/50 flex items-center justify-center">
-                              <Loader2 className="w-5 h-5 text-[#B28C5A] animate-spin" />
-                            </span>
-                          )}
-                        </button>
-                        {url && (
+                      <div key={i} className="flex flex-col gap-1">
+                        <div className="relative aspect-square">
                           <button
                             type="button"
-                            onClick={() => d.onDetailImageRemove?.(i)}
-                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"
-                            aria-label={`移除细节 ${i + 1}`}
+                            onClick={() => { pickSlotRef.current = i; detailInputRef.current?.click(); }}
+                            className={`w-full h-full rounded-xl overflow-hidden border ${url ? 'border-[#E5E0D8]' : 'border-dashed border-[#E5E0D8] bg-[#FAF8F5]'}`}
+                            aria-label={url ? `更换细节 ${i + 1}` : `添加细节 ${i + 1}`}
                           >
-                            <X className="w-3.5 h-3.5" />
+                            {url ? (
+                              <img src={thumb(url)} onError={e => { if (e.currentTarget.src !== url) e.currentTarget.src = url; }} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              <span className="w-full h-full flex flex-col items-center justify-center text-stone-400">
+                                <Plus className="w-5 h-5" />
+                                <span className="text-[11px]">细节 {i + 1}</span>
+                              </span>
+                            )}
+                            {url?.startsWith('blob:') && (
+                              <span className="absolute inset-0 bg-white/50 flex items-center justify-center">
+                                <Loader2 className="w-5 h-5 text-[#B28C5A] animate-spin" />
+                              </span>
+                            )}
                           </button>
+                          {url && (
+                            <button
+                              type="button"
+                              onClick={() => d.onDetailImageRemove?.(i)}
+                              className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"
+                              aria-label={`移除细节 ${i + 1}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {copyOpen && d.onPosterCopyChange && (
+                          <>
+                            <input
+                              className={smallField}
+                              value={copy.details?.[i]?.title || ''}
+                              maxLength={POSTER_COPY_LIMITS.detailTitle}
+                              placeholder="标题"
+                              onChange={e => setDetailCopy(i, 'title', e.target.value)}
+                            />
+                            <textarea
+                              className={smallField}
+                              rows={2}
+                              value={copy.details?.[i]?.desc || ''}
+                              maxLength={POSTER_COPY_LIMITS.detailDesc}
+                              placeholder="正文"
+                              onChange={e => setDetailCopy(i, 'desc', e.target.value)}
+                            />
+                          </>
                         )}
                       </div>
                     ))}
@@ -277,67 +436,58 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
                 </section>
               )}
 
-              {d.onPosterCopyChange && (
-                <section>
-                  <button type="button" onClick={() => setCopyOpen(v => !v)} className="text-xs font-bold text-[#8C6F43]">
-                    {copyOpen ? '收起海报文案' : '填写海报文案（选填，空着由 AI 写）'}
-                  </button>
-                  {copyOpen && (
-                    <div className="mt-2 space-y-2">
-                      <input
-                        className={field}
-                        value={copy.title || ''}
-                        maxLength={POSTER_COPY_LIMITS.title}
-                        placeholder={`标题（≤${POSTER_COPY_LIMITS.title} 字）`}
-                        onChange={e => d.onPosterCopyChange?.({ title: e.target.value })}
-                      />
-                      <textarea
-                        className={field}
-                        rows={3}
-                        value={copy.body || ''}
-                        placeholder={`第一行副标题（≤${POSTER_COPY_LIMITS.subtitle} 字），第二行灵感小字（≤${POSTER_COPY_LIMITS.inspiration} 字）`}
-                        onChange={e => d.onPosterCopyChange?.({ body: e.target.value })}
-                      />
-                    </div>
+              {/* 底部：上传时间 + 出图操作，和节点底栏同一组按钮 */}
+              <div className="pt-2.5 border-t border-[#E5E0D8]/40">
+                <p className="text-[11px] text-stone-400 mb-2">{d.uploadedAt ? `上传时间：${d.uploadedAt}` : ''}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {d.onTemplatePoster && (
+                    <button
+                      type="button"
+                      disabled={d.templatePosterRunning || !d.imageUrl}
+                      onClick={() => { d.onTemplatePoster?.(); setOpenId(null); }}
+                      className="col-span-2 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#B28C5A] text-white text-sm font-bold active:bg-[#8C6F43] disabled:opacity-60"
+                    >
+                      {d.templatePosterRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      {d.templatePosterRunning ? '海报生成中' : '4/3 产品海报'}
+                    </button>
                   )}
-                </section>
-              )}
-
-              <section className="grid grid-cols-2 gap-2 pt-1">
-                {d.onTemplatePoster && (
-                  <button
-                    type="button"
-                    disabled={d.templatePosterRunning || !d.imageUrl}
-                    onClick={() => { d.onTemplatePoster?.(); setOpenId(null); }}
-                    className="col-span-2 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#B28C5A] text-white text-sm font-bold active:bg-[#8C6F43] disabled:opacity-60"
-                  >
-                    {d.templatePosterRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    {d.templatePosterRunning ? '海报生成中' : '生成 4/3 产品海报'}
-                  </button>
-                )}
-                {d.onFabricPoster && (
-                  <button
-                    type="button"
-                    disabled={d.fabricPosterRunning || !d.imageUrl}
-                    onClick={() => { d.onFabricPoster?.(); setOpenId(null); }}
-                    className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#B28C5A]/50 text-[#8C6F43] text-[13px] font-bold active:bg-[#FAF6EF] disabled:opacity-60"
-                  >
-                    {d.fabricPosterRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    氛围海报
-                  </button>
-                )}
-                {d.onReanalyze && (
-                  <button
-                    type="button"
-                    onClick={() => d.onReanalyze?.()}
-                    className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#F9F5EF] text-[#B28C5A] text-[13px] font-bold active:bg-[#F2EBDC]"
-                  >
-                    <RotateCw className="w-4 h-4" />
-                    重新分析
-                  </button>
-                )}
-              </section>
+                  {d.onFabricPoster && (
+                    <button
+                      type="button"
+                      disabled={d.fabricPosterRunning || !d.imageUrl}
+                      onClick={() => { d.onFabricPoster?.(); setOpenId(null); }}
+                      className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#B28C5A]/50 text-[#8C6F43] text-[13px] font-bold active:bg-[#FAF6EF] disabled:opacity-60"
+                    >
+                      {d.fabricPosterRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      {d.fabricPosterRunning ? '氛围海报生成中' : '氛围海报'}
+                    </button>
+                  )}
+                  {d.onReanalyze && (
+                    <button
+                      type="button"
+                      onClick={() => d.onReanalyze?.()}
+                      className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#F9F5EF] text-[#B28C5A] text-[13px] font-bold active:bg-[#F2EBDC]"
+                    >
+                      <RotateCw className="w-4 h-4" />
+                      重新分析
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {previewUrl && (
+        <div className="fixed inset-0 z-[70] bg-black/90 flex flex-col" role="dialog" aria-label="产品图大图">
+          <div className="flex justify-end p-3 pt-[calc(env(safe-area-inset-top)+12px)]">
+            <button type="button" onClick={() => setPreviewUrl(null)} className="w-10 h-10 rounded-full bg-white/10 text-white flex items-center justify-center" aria-label="关闭大图">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center p-3" onClick={() => setPreviewUrl(null)}>
+            <img src={previewUrl} alt="" className="max-w-full max-h-full object-contain" />
           </div>
         </div>
       )}
