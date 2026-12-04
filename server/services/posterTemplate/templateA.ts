@@ -363,7 +363,7 @@ export async function composeTemplateA(input: TemplateAInput): Promise<TemplateA
     const scrimH = Math.min(HERO_H, cursorY + Math.round(HERO_H * 0.14));
     overlays.push({ input: scrimSvg(scrimW, scrimH, titleSide, scheme), left: titleSide === 'left' ? 0 : W - scrimW, top: 0 });
   }
-  // 功能标注：符号画在对应部位上，标注卡放在产品两侧、避开标题区
+  // 功能效果：动效符号直接画在视觉模型定位到的部位上，不加文字标注
   if (input.effects?.length) {
     const placed = (
       await Promise.all(
@@ -373,10 +373,7 @@ export async function composeTemplateA(input: TemplateAInput): Promise<TemplateA
         })
       )
     ).filter((e): e is NonNullable<typeof e> => Boolean(e));
-    const titleRect: PixelRect = titleSide === 'left'
-      ? { left: 0, top: 0, right: marginX + textMaxW, bottom: cursorY + 24 * S }
-      : { left: W - marginX - textMaxW, top: 0, right: W, bottom: cursorY + 24 * S };
-    overlays.push(...(await functionOverlayLayers({ width: W, height: HERO_H, scale: S, accent, effects: placed, productRect, avoid: blocks.length ? [titleRect] : [] })));
+overlays.push(...(await functionOverlayLayers({ width: W, height: HERO_H, scale: S, accent, effects: placed })));
   }
   overlays.push(...titleLayers);
 

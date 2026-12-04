@@ -1,12 +1,11 @@
 import type { OverlayOptions } from 'sharp';
-import { renderText } from './posterFonts';
 import type { FunctionEffectKind } from './posterConcept';
 import type { PixelRect } from './templateA';
 
 /**
- * 功能卖点标注层：按摩 / 加热 / 律动等功能的示意符号（矢量）+ 标注卡（真实字体）。
- * 生图模型画透视、按摩球和中文标注时会把沙发重画变形、字也是乱码，所以主场景只出干净照片，
- * 符号和文字全部在这里画，位置来自视觉模型对沙发部位的定位。
+ * 功能效果层：按摩 / 加热 / 律动等功能的动效示意符号（矢量），不加文字标注。
+ * 生图模型画透视、按摩球时会把沙发重画变形，所以主场景只出干净照片，
+ * 效果符号在这里画，位置来自视觉模型对沙发部位的定位。
  */
 
 export interface PlacedEffect {
@@ -25,10 +24,6 @@ export interface FunctionOverlayInput {
   scale: number;
   accent: string;
   effects: PlacedEffect[];
-  /** 主角产品整体位置：标注卡放在它两侧 */
-  productRect?: PixelRect | null;
-  /** 标注卡要避开的区域（标题区） */
-  avoid?: PixelRect[];
 }
 
 interface Point { x: number; y: number }
@@ -153,125 +148,20 @@ ${wave(cx + gap)}`;
   return { svg, anchor: { x: cx, y: cy } };
 }
 
-const overlaps = (a: PixelRect, b: PixelRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-
-/**
- * 标注卡位置：放在产品左右两侧（按落点在产品哪半边），避开标题区，同侧多张自上而下不重叠。
- * 返回每张卡的左上角坐标，顺序与 anchors 一致。
- */
-export function placeCallouts(
-  anchors: Point[],
-  sizes: Array<{ w: number; h: number }>,
-  opts: { width: number; height: number; scale: number; productRect?: PixelRect | null; avoid?: PixelRect[] }
-): Point[] {
-  const { width: W, height: H, scale: S } = opts;
-  const margin = 36 * S;
-  const gap = 64 * S;
-  const product = opts.productRect || {
-    left: Math.min(...anchors.map(a => a.x)),
-    right: Math.max(...anchors.map(a => a.x)),
-    top: Math.min(...anchors.map(a => a.y)),
-    bottom: Math.max(...anchors.map(a => a.y))
-  };
-  const midX = (product.left + product.right) / 2;
-  const placed: Array<Point & { i: number; side: 'left' | 'right' }> = anchors.map((a, i) => {
-    const { w, h } = sizes[i];
-    let side: 'left' | 'right' = a.x < midX ? 'left' : 'right';
-    const xFor = (sd: 'left' | 'right') => (sd === 'left' ? product.left - gap - w : product.right + gap);
-    if (xFor(side) < margin || xFor(side) + w > W - margin) {
-      const other = side === 'left' ? 'right' : 'left';
-      if (xFor(other) >= margin && xFor(other) + w <= W - margin) side = other;
-    }
-    const x = clamp(xFor(side), margin, W - margin - w);
-    let y = clamp(a.y - h / 2, margin, H - margin - h);
-    for (const av of opts.avoid || []) {
-      if (overlaps({ left: x, right: x + w, top: y, bottom: y + h }, av)) y = Math.min(H - margin - h, av.bottom + 24 * S);
-    }
-    return { x, y, i, side };
-  });
-  // 同侧的卡自上而下排开，互不重叠；超出底边就整体上移
-  for (const side of ['left', 'right'] as const) {
-    const group = placed.filter(p => p.side === side).sort((p, q) => p.y - q.y);
-    for (let k = 1; k < group.length; k++) {
-      const prev = group[k - 1];
-      const minY = prev.y + sizes[prev.i].h + 22 * S;
-      if (group[k].y < minY) group[k].y = minY;
-    }
-    const last = group[group.length - 1];
-    if (last) {
-      const overflow = last.y + sizes[last.i].h - (H - margin);
-      if (overflow > 0) for (const p of group) p.y = Math.max(margin, p.y - overflow);
-    }
-  }
-  return placed.sort((p, q) => p.i - q.i).map(p => ({ x: Math.round(p.x), y: Math.round(p.y) }));
-}
-
-/** 生成功能标注的全部叠加层（符号 → 引线 → 标注卡底 → 文字），直接拼进主场景的 composite 列表 */
+/** 生成功能效果层：只画在对应部位上的矢量动效符号，不加文字标注，直接拼进主场景的 composite 列表 */
 export async function functionOverlayLayers(input: FunctionOverlayInput): Promise<OverlayOptions[]> {
   const { width: W, height: H, scale: S, accent } = input;
   const effects = input.effects.filter(e => e.rect.right > e.rect.left && e.rect.bottom > e.rect.top);
   if (!effects.length) return [];
-
   const symbols = effects.map((e, i) => effectSymbol(e.kind, e.rect, S, accent, i));
-
-  const padX = 24 * S;
-  const padY = 16 * S;
-  const texts = await Promise.all(
-    effects.map(async e => {
-      const label = await renderText(e.label, { role: 'serif', size: 34 * S, weight: 600, color: '#2B2622', letterSpacingEm: 0.08 });
-      const desc = e.desc ? await renderText(e.desc, { role: 'sans', size: 20 * S, weight: 400, color: '#6B5F55', letterSpacingEm: 0.06 }) : null;
-      return { label, desc };
-    })
-  );
-  const sizes = texts.map(t => ({
-    w: Math.round(Math.max(t.label.width, t.desc?.width || 0) + padX * 2 + 14 * S),
-    h: Math.round(t.label.height + (t.desc ? 6 * S + t.desc.height : 0) + padY * 2)
-  }));
-  const cards = placeCallouts(
-    symbols.map(s => s.anchor),
-    sizes,
-    { width: W, height: H, scale: S, productRect: input.productRect, avoid: input.avoid }
-  );
-
-  const leaders = symbols.map((s, i) => {
-    const c = cards[i];
-    const { w, h } = sizes[i];
-    const fromX = c.x + w / 2 < s.anchor.x ? c.x + w : c.x;
-    const fromY = c.y + h / 2;
-    return `
-<line x1="${r1(fromX)}" y1="${r1(fromY)}" x2="${r1(s.anchor.x)}" y2="${r1(s.anchor.y)}" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="${r1(2.5 * S)}" filter="url(#shadow)"/>
-<circle cx="${r1(s.anchor.x)}" cy="${r1(s.anchor.y)}" r="${r1(8 * S)}" fill="#FFFFFF" stroke="${accent}" stroke-width="${r1(3 * S)}" filter="url(#shadow)"/>`;
-  });
-  const cardRects = cards.map((c, i) => {
-    const { w, h } = sizes[i];
-    return `
-<rect x="${c.x}" y="${c.y}" width="${w}" height="${h}" rx="${r1(18 * S)}" fill="#FFFFFF" fill-opacity="0.86" filter="url(#shadow)"/>
-<rect x="${r1(c.x + 12 * S)}" y="${r1(c.y + padY + 4 * S)}" width="${r1(4 * S)}" height="${r1(h - padY * 2 - 8 * S)}" rx="${r1(2 * S)}" fill="${accent}"/>`;
-  });
-
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <defs>
   <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
     <feGaussianBlur stdDeviation="${r1(5 * S)}" result="b"/>
     <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
   </filter>
-  <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
-    <feDropShadow dx="0" dy="${r1(3 * S)}" stdDeviation="${r1(6 * S)}" flood-color="#000000" flood-opacity="0.22"/>
-  </filter>
 </defs>
 ${symbols.map(s => s.svg).join('\n')}
-${leaders.join('\n')}
-${cardRects.join('\n')}
 </svg>`;
-
-  const layers: OverlayOptions[] = [{ input: Buffer.from(svg), left: 0, top: 0 }];
-  texts.forEach((t, i) => {
-    const c = cards[i];
-    const x = Math.round(c.x + padX + 14 * S);
-    let y = Math.round(c.y + padY);
-    layers.push({ input: t.label.buffer, left: x, top: y });
-    y += t.label.height + 6 * S;
-    if (t.desc) layers.push({ input: t.desc.buffer, left: x, top: y });
-  });
-  return layers;
+  return [{ input: Buffer.from(svg), left: 0, top: 0 }];
 }

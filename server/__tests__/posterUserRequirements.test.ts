@@ -224,8 +224,8 @@ describe('默认不要人物', () => {
 });
 
 import { sanitizeFunctionEffects, stripEffectMentions, wantsFunctionEffects } from '../services/posterTemplate/posterConcept';
-import { functionOverlayLayers, placeCallouts } from '../services/posterTemplate/functionOverlay';
-describe('功能标注：生图不画，排版叠加', () => {
+import { functionOverlayLayers } from '../services/posterTemplate/functionOverlay';
+describe('功能效果：生图不画，排版叠加', () => {
   it('用户提到按摩 / 加热 / 律动才做功能标注；构思提示词要求场景里不写透视和符号', () => {
     expect(wantsFunctionEffects('背部有按摩功能，座位有加热和律动')).toBe(true);
     expect(wantsFunctionEffects('偏未来感的湖景')).toBe(false);
@@ -252,26 +252,16 @@ describe('功能标注：生图不画，排版叠加', () => {
     expect(hero).toContain('[功能示意不要画]');
     expect(hero).not.toContain('透视可见按摩球');
   });
-  it('标注卡放在产品两侧、避开标题区、同侧不重叠', () => {
-    const cards = placeCallouts(
-      [{ x: 800, y: 400 }, { x: 1100, y: 500 }, { x: 1150, y: 520 }],
-      [{ w: 220, h: 90 }, { w: 220, h: 90 }, { w: 220, h: 90 }],
-      { width: 2048, height: 1175, scale: 1, productRect: { left: 700, top: 300, right: 1300, bottom: 1000 }, avoid: [{ left: 0, top: 0, right: 900, bottom: 420 }] }
-    );
-    expect(cards[0].x + 220).toBeLessThanOrEqual(700);
-    expect(cards[0].y).toBeGreaterThanOrEqual(420);
-    expect(cards[1].x).toBeGreaterThanOrEqual(1300);
-    expect(Math.abs(cards[2].y - cards[1].y)).toBeGreaterThanOrEqual(90);
-  });
-  it('能画出叠加层（符号 SVG + 文字）', async () => {
+  it('只画效果符号，不加文字标注', async () => {
     const layers = await functionOverlayLayers({
-      width: 1024, height: 588, scale: 0.5, accent: '#8E6FB8', productRect: { left: 300, top: 150, right: 700, bottom: 550 },
+      width: 1024, height: 588, scale: 0.5, accent: '#8E6FB8',
       effects: [
         { kind: 'massage', label: '柔性按摩', desc: '双球上下揉按', rect: { left: 350, top: 170, right: 480, bottom: 330 } },
         { kind: 'rhythm', label: '律动放松', rect: { left: 450, top: 450, right: 600, bottom: 540 } }
       ]
     });
-    expect(layers.length).toBe(4);
+    expect(layers.length).toBe(1);
+    expect(String(layers[0].input)).not.toContain('柔性按摩');
     const png = await sharpLib({ create: { width: 1024, height: 588, channels: 3, background: '#888' } }).composite(layers).png().toBuffer();
     expect(png.length).toBeGreaterThan(1000);
   });
