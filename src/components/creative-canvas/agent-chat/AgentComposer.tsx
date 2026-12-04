@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Send, Pause, Plus, AtSign, X, ImageIcon, Loader2 } from 'lucide-react';
 import { AgentActionOption } from '../../../types/creativeCanvas';
+import { isMobileViewNow } from '../../../hooks/useIsMobileView';
 
 /**
  * 手打的“@名字”（没从列表里点选）：按名字找画布节点。名字可以是完整标题，也可以是“4/3 产品海报 · 极境”里的“极境”；
@@ -71,7 +72,15 @@ export const AgentComposer: React.FC<AgentComposerProps> = ({
   // 输入框高度：拖上方的把手往上拉可以放大（写长需求时），双击恢复，记住上次高度
   const INPUT_MIN_H = 52;
   const INPUT_DEFAULT_H = 52;
-  const clampInputH = (h: number) => Math.round(Math.min(Math.max(h, INPUT_MIN_H), Math.max(120, Math.min(900, window.innerHeight * 0.7))));
+  // 手机上可见高度小（键盘一弹只剩一半），输入框最多占可见区域的 22%，免得把发送键挤到键盘底下
+  const maxInputH = () => {
+    if (isMobileViewNow()) {
+      const visible = window.visualViewport?.height || window.innerHeight;
+      return Math.max(INPUT_MIN_H, Math.min(200, visible * 0.22));
+    }
+    return Math.max(120, Math.min(900, window.innerHeight * 0.7));
+  };
+  const clampInputH = (h: number) => Math.round(Math.min(Math.max(h, INPUT_MIN_H), maxInputH()));
   const [inputH, setInputH] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('creative-canvas:agent-input-height'));
@@ -79,6 +88,15 @@ export const AgentComposer: React.FC<AgentComposerProps> = ({
     } catch {}
     return INPUT_DEFAULT_H;
   });
+  // 键盘弹出 / 收起时按新的可见高度重新收一下（不改记住的高度）
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => setInputH(h => clampInputH(h));
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const handleInputResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const sy = e.clientY;

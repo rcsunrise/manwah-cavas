@@ -1764,7 +1764,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       </div>
 
       {/* Unified Scrollable Main Content Area */}
-      <div ref={bodyScrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-4 custom-scrollbar">
+      <div ref={bodyScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4 custom-scrollbar">
         {/* Hidden File Input for Image Upload */}
         <input
           type="file"

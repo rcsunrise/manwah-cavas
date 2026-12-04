@@ -5,6 +5,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ReactFlowProvider } from '@xyflow/react';
 import { WorkflowHeader } from '../../components/creative-canvas/WorkflowHeader';
 import { MobileChatHeader } from '../../components/creative-canvas/MobileChatHeader';
+import { useVisualViewport } from '../../hooks/useVisualViewport';
 import { useIsMobileView } from '../../hooks/useIsMobileView';
 import { CanvasWorkspace } from '../../components/creative-canvas/CanvasWorkspace';
 import { AgentPanel } from '../../components/creative-canvas/AgentPanel';
@@ -885,6 +886,7 @@ export default function CreativeCanvasPage() {
 
   // 手机端只显示全屏对话，画布数据和自动保存照常在后台运行
   const isMobileView = useIsMobileView();
+  const mobileViewport = useVisualViewport(isMobileView);
   // 手机上看不到画布节点：把产品节点（含节点自带的回调）交给“当前产品”条
   const mobileProducts = React.useMemo<MobileProduct[]>(() => {
     if (!isMobileView) return [];
@@ -927,7 +929,11 @@ export default function CreativeCanvasPage() {
   }, [importCanvasJson]);
 
   return (
-    <div className="w-screen h-screen h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-hidden fixed inset-0 z-50">
+    <div
+      className="w-screen h-screen h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-hidden fixed inset-0 z-50"
+      // 手机端按可见区域定高：键盘弹出、浏览器底部工具栏出现时，输入框和发送键跟着上移，不被盖住
+      style={mobileViewport ? { top: mobileViewport.top, bottom: 'auto', height: mobileViewport.height } : undefined}
+    >
       <ImageLightboxHost />
       {isMobileView ? (
         <MobileChatHeader
@@ -959,7 +965,14 @@ export default function CreativeCanvasPage() {
         onImportJson={handleImportJson}
       />
       )}
-      {isMobileView && <MobileProductBar products={mobileProducts} onAddProduct={handleMobileAddProduct} />}
+      {/* 键盘弹出时可见区域很矮，先收起产品条（弹层不关，正在填的文案不丢），把位置让给对话和输入框 */}
+      {isMobileView && (
+        <MobileProductBar
+          products={mobileProducts}
+          onAddProduct={handleMobileAddProduct}
+          hideBar={Boolean(mobileViewport && mobileViewport.height < 520)}
+        />
+      )}
       <div className={`flex-1 flex w-full overflow-hidden relative ${isMobileView ? 'min-h-0' : 'h-[calc(100dvh-3.5rem)]'}`}>
         <ReactFlowProvider>
           {!isMobileView && (
