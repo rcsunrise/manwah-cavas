@@ -11,6 +11,35 @@ import { CatalogCoffeeTable, catalogCandidatesRule, catalogTableHeroRule, Coffee
 /** 抱枕颜色要和沙发区分开：同色同明度的抱枕会和沙发糊成一片，看不出层次 */
 export const PILLOW_RULE =
   '一对同款带图案的抱枕，颜色必须和沙发面料明显区分开（不要和沙发同色系、同明度），用和场景配色呼应的点缀色或对比色，如米白、燕麦、驼色、焦糖、陶土、雾蓝、墨绿与金色等，图案清晰（几何、线条、植物纹等）；和沙发放在一起要协调、有层次。';
+
+/** 单椅（单人沙发、功能单椅、休闲椅）默认不放抱枕：座位本来就小，加抱枕会挡住造型、改变产品原样 */
+export const NO_PILLOW_RULE = '这款是单椅：画面里不放抱枕、靠垫或毯子，座面和靠背保持产品图原样。';
+
+const SINGLE_SEAT_RE = /单椅|单人|单位沙发|1\s*人位|一人位|休闲椅|功能椅|躺椅|摇椅|老虎椅|贵妃椅|懒人椅|按摩椅|armchair|recliner|lounge\s*chair|accent\s*chair/i;
+
+/** DNA 的品类 / 名称是否说明这是单椅 */
+export function isSingleSeatDna(dna: any): boolean {
+  if (!dna) return false;
+  const text = [dna.subcategory, dna.category, dna.name, dna.productName].filter(x => typeof x === 'string').join(' ');
+  return SINGLE_SEAT_RE.test(text);
+}
+
+/** 用户要求里是否明确要抱枕（“不要抱枕”不算） */
+export function wantsPillow(hint: string | undefined): boolean {
+  if (!hint) return false;
+  const text = hint.replace(/(不要|不需要|不用|去掉|去除|删掉|无|没有|别)(放|加|出现)?(任何)?(抱枕|靠枕|靠垫)/g, '');
+  return /抱枕|靠枕|靠垫/.test(text);
+}
+
+/** 不放抱枕时，把模型在场景 / 道具描述里顺手写的抱枕句段去掉，免得出图模型又画上去 */
+export function stripPillowMentions(text: string): string {
+  if (!/抱枕|靠枕|靠垫/.test(text)) return text;
+  return text
+    .split(/(?<=[，；。、,;])/)
+    .filter(seg => !/抱枕|靠枕|靠垫/.test(seg))
+    .join('')
+    .replace(/[，；、,;]+$/, '');
+}
 /**
  * 海报概念：命名 → 意象 → 场景 / 道具 / 配色 → 细节部位 → 文案。
  * 参考海报好看的关键是整张图都在呼应名字（银弧 → 银色弧形建筑与不锈钢茶几，月弧 → 月球基地窗景），
@@ -68,6 +97,10 @@ export interface PosterConcept {
   functionOpen?: boolean;
   /** 画面里的人物（功能位打开时安排一位在使用）；没有人物为空串 */
   person?: string;
+  /** 产品是单椅（只有一个座位） */
+  singleSeat?: boolean;
+  /** 画面放不放抱枕：单椅默认 false（用户明确要抱枕除外）；旧概念没有这个字段时按 DNA 判断 */
+  pillows?: boolean;
   /** 用户附图的角色，顺序与附图一致 */
   attachmentRoles?: AttachmentRole[];
 }
@@ -264,7 +297,7 @@ function hintBlock(hint: string | undefined): string {
     '- 命名：用户规定了字数或命名方式（如“四字以内”“参考顾家、乐至宝的产品命名，如赫兹、云舒”）就照做，名字要贴合沙发和场景；用户举的例子只是风格参考，不要直接用。',
     '- 用户点名要展示的部位（如“完整扶手”“拉点分段式靠背”“沙发角”），底部细节格就是这几个部位，顺序按用户说的；要求“完整”的部位，locate 里写明整个部位都要框进去。',
     '- 用户给了设计 / 工艺解读要求时，desc 不再限于两个短语：写 20–32 字的一句话（硬性上限 32 字，含标点；一句写完，用句号结尾，不要“不仅…还…”“…的同时…”这种长句），具体解读这个部位的造型和工艺（如包覆方式、缝线、拉点、分段、弧度、脚的材质与形状），只写图里看得见的，不编参数。',
-    '- 用户对场景、色调、道具、抱枕的要求（如“两个相同的带图案抱枕”）都要写进 scene / props。',
+    '- 用户对场景、色调、道具、抱枕的要求（如“两个相同的带图案抱枕”）都要写进 scene / props；用户明确要抱枕时，单椅也照放。',
     ''
   ].join('\n');
 }
@@ -275,6 +308,12 @@ function tableRuleFor(input: PosterConceptInput): string {
     return catalogCandidatesRule(input.tableCatalog.series, input.tableCatalog.items, used);
   }
   return input.tableStyle || !input.tableCandidates?.length ? coffeeTableRule(input.tableStyle) : coffeeTableCandidatesRule(input.tableCandidates);
+}
+
+function pillowConceptRule(input: PosterConceptInput): string {
+  if (wantsPillow(input.hint)) return PILLOW_RULE;
+  if (isSingleSeatDna(input.dna)) return `${NO_PILLOW_RULE}props 和 scene 里都不要写抱枕，singleSeat 输出 true。`;
+  return `先看产品图：如果是单椅（只有一个座位，如单人沙发、功能单椅、休闲椅），画面里不放抱枕、靠垫或毯子，props 和 scene 里都不要写抱枕，singleSeat 输出 true；两个及以上座位的沙发才放：${PILLOW_RULE}`;
 }
 
 export function buildConceptPrompt(input: PosterConceptInput): string {
@@ -301,8 +340,8 @@ ${input.planContext ? `\n[已有企划参考]\n${input.planContext}\n` : ''}${hi
    - 远景：一直延伸到地平线或天空的风景，提供纵深。
    - 配色：场景 2–3 个主色，说明和产品色是“呼应”还是“对比”。
    - 时间与光线：整体明亮通透，选白天的明亮时段（清晨柔光、上午或正午天光、午后斜光、日落前的暖光），主光要照亮沙发，要有光斑、倒影、轮廓光这类光效。不要夜景、星空、暗黑或低调光的画面，沙发必须是画面里最清楚的主体。
-   - 道具呼应：茶几（按下面的茶几要求）、一件摆件、地毯或地面材质、一对同款抱枕的图案，都要和名字、场景同一套语言；props 里写清茶几的材质和造型，以及抱枕的颜色和图案。
-   - 抱枕：${PILLOW_RULE}
+   - 道具呼应：茶几（按下面的茶几要求）、一件摆件、地毯或地面材质、抱枕的图案（单椅不放抱枕，见下），都要和名字、场景同一套语言；props 里写清茶几的材质和造型，以及抱枕的颜色和图案。
+   - 抱枕：${pillowConceptRule(input)}
    - 茶几：${tableRuleFor(input).split('\n').join('\n     ')}
    - 人物：默认画面里不要人物，person 输出空字符串（功能位打开也不加人）。只有用户要求里明确要人物 / 模特时，才安排一位人物正在使用沙发（半躺放松，穿着简洁，姿态自然），写进 person。
 5. 标杆案例（学方法，不要照抄）：
@@ -339,7 +378,8 @@ details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不�
   "vista": "远景，15–40 字",
   "palette": "场景配色，20–50 字：2–3 个主色 + 与产品色的关系（呼应或对比）",
   "lighting": "时间与光线，20–50 字：时刻、主光方向、光效",
-  "props": "道具呼应，30–70 字：边几或茶几（形状与材质）、摆件、地毯或地面、一对同款抱枕的颜色与图案（颜色要和沙发明显区分）",
+  "props": "道具呼应，30–70 字：边几或茶几（形状与材质）、摆件、地毯或地面、一对同款抱枕的颜色与图案（颜色要和沙发明显区分；单椅不写抱枕）",
+  "singleSeat": "产品是不是单椅（只有一个座位，如单人沙发、功能单椅、休闲椅），true 或 false",
   "scene": "把上面五项连成一段完整的画面描述，180–300 字，给摄影师看。不要描述沙发本身的造型（以产品图为准），不要出现任何文字或标牌。",
   "tableStyle": "从茶几候选或茶几目录里挑中的 id（没有候选时输出空字符串）",
   "functionOpen": "产品图里功能位是否打开（脚踏伸出 / 靠背后仰 / 头枕升起），true 或 false",
@@ -537,6 +577,8 @@ export function sanitizeConcept(raw: any): PosterConcept {
       : [],
     functionOpen: raw?.functionOpen === true || raw?.functionOpen === 'true',
     person: cut(raw?.person, 80, ''),
+    singleSeat: raw?.singleSeat === true || raw?.singleSeat === 'true',
+    ...(raw?.pillows === false || raw?.pillows === 'false' ? { pillows: false } : raw?.pillows === true || raw?.pillows === 'true' ? { pillows: true } : {}),
     attachmentRoles: Array.isArray(raw?.attachmentRoles)
       ? raw.attachmentRoles.slice(0, 10).map((r: any): AttachmentRole => (r === 'detail' || r === 'product' || r === 'scene' ? r : 'ignore'))
       : []
@@ -622,6 +664,13 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
     concept.angle = angle?.id;
     // 默认不要人物：用户要求里没明确提人物 / 模特时，模型写了也清掉
     if (!wantsPerson(input.hint)) concept.person = '';
+    // 单椅默认不放抱枕（用户明确要抱枕除外），场景 / 道具描述里写到的抱枕也去掉
+    concept.singleSeat = concept.singleSeat || isSingleSeatDna(input.dna);
+    concept.pillows = wantsPillow(input.hint) || !concept.singleSeat;
+    if (!concept.pillows) {
+      concept.scene = stripPillowMentions(concept.scene);
+      concept.props = stripPillowMentions(concept.props);
+    }
     fitDetailCount(concept, clampDetailCount(input.detailCount));
     applyFixedCopy(concept, input.fixedCopy, input.detailPhotoCount || 0);
     // 模型挑的款式必须在候选里；没挑或挑了别的，按第一个候选
@@ -654,6 +703,8 @@ export function buildTemplateAHeroPrompt(
   opts: { hasReference?: boolean; detailPhotos?: number } = {}
 ): string {
   const side = concept.titleSide === 'right' ? '右' : '左';
+  // 旧概念没有 pillows 字段：按 DNA 判断是不是单椅
+  const pillows = concept.pillows ?? !(concept.singleSeat || isSingleSeatDna(dna));
   const catalogTable = findCatalogTable(concept.tableStyle);
   const other = concept.titleSide === 'right' ? '左' : '右';
   const dnaLines: string[] = [];
@@ -672,7 +723,7 @@ export function buildTemplateAHeroPrompt(
     concept.vista ? `远景：${concept.vista}` : '',
     concept.palette ? `配色：${concept.palette}` : '',
     concept.lighting ? `光线：${concept.lighting}` : '',
-    concept.props ? `道具：${concept.props}` : ''
+    concept.props ? `道具：${pillows ? concept.props : stripPillowMentions(concept.props)}` : ''
   ].filter(Boolean);
 
   return `高端家具品牌商业海报的主场景摄影，主题「${concept.name}」：${concept.idea}
@@ -693,7 +744,7 @@ ${
 `
       : ''
   }[场景]
-${concept.scene}
+${pillows ? concept.scene : stripPillowMentions(concept.scene)}
 ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 [背景是这张图的重点]
 这是一张开阔的大场景海报：背景不能是一面平墙、封闭的室内房间或普通客厅。标志性主体（建筑结构或自然地貌）要大、要占据画面上半部，并向远处延伸出纵深；一直能看到地平线或天空。
@@ -703,9 +754,9 @@ ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 
 [构图]
 横幅 16:9，广角镜头（约 24–28mm）、机位略低，空间显得开阔高大。
-参考图中的沙发是画面唯一主角，三分之四侧前方视角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 50%–58%；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。沙发下有地毯或与场景相配的地面，沙发上摆一对同款抱枕。
+参考图中的沙发是画面唯一主角，三分之四侧前方视角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 50%–58%；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。沙发下有地毯或与场景相配的地面，${pillows ? '沙发上摆一对同款抱枕。' : '沙发上不放抱枕、靠垫或毯子。'}
 [抱枕]
-${PILLOW_RULE}
+${pillows ? PILLOW_RULE : NO_PILLOW_RULE}
 [茶几]
 ${catalogTable ? catalogTableHeroRule(catalogTable) : coffeeTableRule(findCoffeeTableStyle(concept.tableStyle))}
 茶几上的花器、绿植要低矮，放在茶几远离扶手的一侧；画面里任何花瓶、绿植、枝叶都不能挡在沙发两侧扶手前面，两只扶手要完整露出。

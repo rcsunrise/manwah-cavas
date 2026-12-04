@@ -133,6 +133,33 @@ describe('抱枕颜色和沙发区分开', () => {
   });
 });
 
+import { isSingleSeatDna, NO_PILLOW_RULE, stripPillowMentions, wantsPillow } from '../services/posterTemplate/posterConcept';
+describe('单椅默认不放抱枕', () => {
+  it('DNA 品类是单椅时构思和出图都不放抱枕', () => {
+    expect(isSingleSeatDna({ subcategory: '功能单椅' })).toBe(true);
+    expect(isSingleSeatDna({ category: '三人位沙发' })).toBe(false);
+    expect(buildConceptPrompt({ dna: { subcategory: '单人功能沙发' } })).toContain(NO_PILLOW_RULE);
+    const hero = buildTemplateAHeroPrompt(sanitizeConcept({ name: '泊暖', singleSeat: true, pillows: false, props: '胡桃木茶几，一对焦糖色几何抱枕，羊毛地毯' }));
+    expect(hero).toContain('沙发上不放抱枕');
+    expect(hero).not.toContain('一对同款抱枕');
+    expect(hero).not.toContain('焦糖色几何抱枕');
+  });
+  it('旧概念没有 pillows 字段时按 DNA 判断；多人沙发照放', () => {
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '泊暖' }), { subcategory: '休闲椅' })).toContain('沙发上不放抱枕');
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '泊暖' }), { subcategory: '三人位' })).toContain('沙发上摆一对同款抱枕');
+  });
+  it('用户明确要抱枕才放；“不要抱枕”不算', () => {
+    expect(wantsPillow('单椅上放一个格纹抱枕')).toBe(true);
+    expect(wantsPillow('不要抱枕，湖景')).toBe(false);
+    expect(stripPillowMentions('胡桃木圆几，一对雾蓝抱枕，羊毛地毯')).toBe('胡桃木圆几，羊毛地毯');
+  });
+  it('不放抱枕的海报，提示词标签是“加个抱枕”', () => {
+    const labels = posterPromptTags({ template: 'A', concept: { pillows: false } }).map(t => t.label);
+    expect(labels).toContain('加个抱枕');
+    expect(labels).not.toContain('换抱枕图案');
+  });
+});
+
 import { isArmTarget } from '../services/posterTemplate/detailCrop';
 describe('扶手格避开遮挡', () => {
   it('扶手类部位会做左右候选与遮挡检查；出图要求花瓶绿植不挡扶手', () => {
