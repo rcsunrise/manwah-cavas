@@ -1,5 +1,6 @@
 import React, { useEffect, useState, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { isMobileViewNow } from './hooks/useIsMobileView';
 import { supabase, initRuntimeSupabase, purgeInvalidSupabaseSession } from './lib/supabase';
 import LoginPage from './pages/Login';
 import Layout from './components/Layout';
@@ -127,8 +128,22 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 // loading fallback
 const SuspenseFallback = () => <div className="min-h-screen flex items-center justify-center p-4">Loading...</div>;
 
+// 手机端每次打开网站（落在首页 / 工作流页）默认进企划智能体；之后点底栏“工作流”照常能去
+let mobileLandingHandled = false;
+
 function ProtectedApp() {
   const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (mobileLandingHandled) return;
+    mobileLandingHandled = true;
+    const p = location.pathname;
+    if ((p === '/' || p === '/manwah') && isMobileViewNow()) {
+      navigate('/creative-canvas/new', { replace: true });
+    }
+    // 只在首次进入时判断
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const isManwah = location.pathname.startsWith('/manwah');
   const isCreativeCanvas = location.pathname.startsWith('/creative-canvas');
   const isPosterStudio = location.pathname.startsWith('/poster-studio');

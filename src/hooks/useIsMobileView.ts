@@ -61,3 +61,11 @@ export function useIsMobileView(): boolean {
   if (override === 'desktop') return false;
   return isMobile;
 }
+
+/** 非 Hook 版本：当前是否按手机端处理（含 ?view / 本标签页记下的切换） */
+export const isMobileViewNow = (): boolean => {
+  const o = readOverride();
+  if (o === 'chat') return true;
+  if (o === 'desktop') return false;
+  return matchesMobile();
+};

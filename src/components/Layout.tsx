@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { MonitorPlay, Settings, LayoutDashboard, Users, UserCircle, Menu, ChevronRight, LayoutGrid } from 'lucide-react';
+import { MonitorPlay, Settings, LayoutDashboard, Users, UserCircle, Menu, ChevronRight, LayoutGrid, Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { extractDeptName, getDeptBranding } from '../utils/deptBranding';
 
@@ -159,11 +159,24 @@ export default function Layout({ children }: LayoutProps) {
       )}
 
       {/* ----------------- 移动端 底部导航栏 (Liquid Glass Bottom Bar) ----------------- */}
-      <div className="flex md:hidden fixed bottom-6 left-6 right-6 z-40 justify-center pointer-events-none">
+      <div className="flex md:hidden fixed bottom-6 left-3 right-3 z-40 justify-center pointer-events-none">
         <nav className="flex items-center bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/60 p-1.5 rounded-[2rem] shadow-[0_8px_32px_rgba(0,0,0,0.08)] ring-1 ring-[#E5E0D8]/50 pointer-events-auto">
+           <button
+             onClick={() => { setShowSettingsSheet(false); navigate('/creative-canvas/new'); }}
+             className="flex flex-col items-center justify-center w-[6.5rem] h-12 rounded-full transition-all text-stone-400 hover:text-stone-600"
+             aria-label="企划智能体"
+           >
+             <div className="flex items-center gap-1.5">
+                <Sparkles size={18} strokeWidth={2} />
+                <span className="text-xs font-bold tracking-wide whitespace-nowrap">企划智能体</span>
+             </div>
+           </button>
+
+           <div className="w-[1px] h-6 bg-stone-200 mx-1" />
+
            <button 
              onClick={() => { setShowSettingsSheet(false); navigate('/manwah'); }} 
-             className={`flex flex-col items-center justify-center w-28 h-12 rounded-full transition-all ${
+             className={`flex flex-col items-center justify-center w-[5.5rem] h-12 rounded-full transition-all ${
                activeTab === 'manwah' ? 'bg-[#B28C5A] text-white shadow-md' : 'text-stone-400 hover:text-stone-600'
              }`}
            >
@@ -177,7 +190,7 @@ export default function Layout({ children }: LayoutProps) {
 
            <button 
              onClick={() => setShowSettingsSheet(true)} 
-             className={`flex flex-col items-center justify-center w-28 h-12 rounded-full transition-all ${
+             className={`flex flex-col items-center justify-center w-[5.5rem] h-12 rounded-full transition-all ${
                isSettingsActive ? 'bg-[#F9F5EF] text-[#B28C5A]' : 'text-stone-400 hover:text-stone-600'
              }`}
            >
