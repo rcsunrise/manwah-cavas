@@ -4,6 +4,7 @@ import { corsGuard, isInternalGatewayCall, rateLimitWrites, requireLoginForWrite
 import multer from 'multer';
 import path from 'path';
 import sharp from 'sharp';
+import { compositeInsideMask, isMaskUnsupportedError, maskEditBounds, softMaskPromptHint } from './server/ai/softMaskInpaint';
 import fs from 'fs';
 import os from 'os';
 import { supabaseAdmin} from './src/lib/supabase';
@@ -1608,13 +1609,30 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
         clearInterval(heartbeatInterval);
       });
 
+      // 上游没有蒙版通道（mask_unsupported）时改走“软蒙版”：不带 mask 正常编辑，提示词写明修改范围，
+      // 出图后按蒙版把结果贴回原图（蒙版外保持原图像素）。只在这次请求里生效。
+      let softMaskSource: typeof resolvedMask;
+      const fetchWithSoftMask = async (currentBaseUrl: string, currentApiKey: string, currentProvider: string) => {
+        try {
+          return await doFetch(currentBaseUrl, currentApiKey, currentProvider);
+        } catch (maskErr: any) {
+          if (!resolvedMask || !isMaskUnsupportedError(maskErr)) throw maskErr;
+          softMaskSource = resolvedMask;
+          resolvedMask = undefined;
+          const bounds = await maskEditBounds(softMaskSource.buffer).catch(() => null);
+          prompt = `${prompt}${softMaskPromptHint(bounds)}`;
+          console.warn(`[Gateway] ${currentProvider} 没有蒙版通道（${String(maskErr?.message || '').slice(0, 60)}），改为普通编辑 + 按蒙版贴回原图（软蒙版）`);
+          return await doFetch(currentBaseUrl, currentApiKey, currentProvider);
+        }
+      };
+
       try {
         let fetchResult;
         let actualModelUsed = model;
         let usedProvider = provider;
         const generateStartTime = Date.now();
         try {
-          const fetchRes = await doFetch(baseUrl, apiKey!, provider);
+          const fetchRes = await fetchWithSoftMask(baseUrl, apiKey!, provider);
           fetchResult = fetchRes.data;
           actualModelUsed = fetchRes.actualModel;
         } catch (initialErr: any) {
@@ -1633,7 +1651,7 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
               console.log(`[O&M: Fallback Activated] 主通道 ${provider} 调用失败 (${errMsg})。正在自动无缝切换至备用通道 ${fallback.provider} (${fallback.baseUrl})...`);
               usedProvider = fallback.provider;
               try {
-                const fetchRes = await doFetch(fallback.baseUrl, fallback.apiKey!, fallback.provider);
+                const fetchRes = await fetchWithSoftMask(fallback.baseUrl, fallback.apiKey!, fallback.provider);
                 fetchResult = fetchRes.data;
                 actualModelUsed = fetchRes.actualModel;
               } catch (fallbackErr: any) {
@@ -1793,6 +1811,22 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
           } catch (resizeErr) {
             console.error("Failed to enhance target image resolution & quality:", resizeErr);
           }
+          if (softMaskSource && resolvedReferenceImages[0]?.buffer) {
+            for (const candidate of fetchResult.candidates) {
+              for (const part of candidate?.content?.parts || []) {
+                const inline = part?.inlineData;
+                if (!inline?.data || /^https?:\/\//i.test(inline.data)) continue;
+                try {
+                  const merged = await compositeInsideMask(resolvedReferenceImages[0].buffer, Buffer.from(inline.data, 'base64'), softMaskSource.buffer);
+                  inline.data = merged.toString('base64');
+                  inline.mimeType = 'image/png';
+                  console.log('[Gateway] 软蒙版：已按蒙版把重绘结果贴回原图');
+                } catch (compositeErr: any) {
+                  console.error('[Gateway] 软蒙版贴回原图失败，返回模型原始结果:', compositeErr?.message || compositeErr);
+                }
+              }
+            }
+          }
           fetchResult.images = fetchResult.candidates.flatMap((candidate: any) =>
             (candidate?.content?.parts || [])
               .map((part: any) => part?.inlineData)
@@ -1823,7 +1857,8 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
           points_deducted: pointsDeducted, 
           actualModel: actualModelUsed,
           cropRetentionRate,
-          finalFitModeUsed
+          finalFitModeUsed,
+          softMaskComposite: Boolean(softMaskSource)
         }));
         res.end();
       } catch (e: any) {
