@@ -100,3 +100,43 @@ describe('fetchCanvasJobs', () => {
     expect(VideoGenerationService.nextJobsPollDelay(true)).toBe(3_000);
   });
 });
+
+describe('poke：提交新任务立即拉', () => {
+  it('空闲 60 秒间隔中被 poke 立即拉一次', async () => {
+    vi.useFakeTimers();
+    fakeDocument('visible');
+    const tick = vi.fn(async () => 60_000);
+    const stop = startVisibilityPoll(tick);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(tick).toHaveBeenCalledTimes(1);
+    stop.poke();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(tick).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('正在拉时被 poke，跑完立刻再拉一次', async () => {
+    vi.useFakeTimers();
+    fakeDocument('visible');
+    let release: () => void = () => {};
+    const tick = vi.fn(() => new Promise<number>(r => { release = () => r(60_000); }));
+    const stop = startVisibilityPoll(tick);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tick).toHaveBeenCalledTimes(1);
+    stop.poke();
+    release();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(tick).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('提交视频任务会通知轮询方', () => {
+    const fn = vi.fn();
+    const off = VideoGenerationService.onJobsChanged(fn);
+    VideoGenerationService.notifyJobsChanged();
+    expect(fn).toHaveBeenCalledTimes(1);
+    off();
+    VideoGenerationService.notifyJobsChanged();
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+});

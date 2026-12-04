@@ -662,7 +662,8 @@ export default function CreativeCanvasPage() {
       );
     };
 
-    // 1. 首次同步 + 兜底轮询（SSE 断了也能拿到更新）：有进行中任务 3 秒，空闲 60 秒，页面在后台不拉
+    // 首次同步 + 轮询（不挂 SSE 长连接，Cloud Run 按请求计费时长连接整段计费）：
+    // 有进行中任务 3 秒，空闲 60 秒，页面在后台 / 用户闲置不拉；提交新任务时立即拉
     const stopPoll = startVisibilityPoll(async () => {
       let hasActiveJob = false;
       try {
@@ -680,13 +681,10 @@ export default function CreativeCanvasPage() {
       return { delay: VideoGenerationService.nextJobsPollDelay(hasActiveJob), evenIfIdle: hasActiveJob };
     });
 
-    // 2. SSE subscription for instantaneous push updates
-    const unsubscribe = VideoGenerationService.subscribeVideoEvents(effectiveCanvasId, (updatedJob: any) => {
-      applyJobUpdate(updatedJob);
-    });
+    const offJobsChanged = VideoGenerationService.onJobsChanged(() => stopPoll.poke());
 
     return () => {
-      unsubscribe();
+      offJobsChanged();
       stopPoll();
     };
   }, [effectiveCanvasId, setNodes, setEdges]);

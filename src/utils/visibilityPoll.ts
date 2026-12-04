@@ -45,12 +45,17 @@ export function isUserIdle(now = Date.now()): boolean {
   return now - lastActivityAt > IDLE_MS;
 }
 
-export function startVisibilityPoll(tick: () => Promise<PollNext>, firstDelayMs = 0): () => void {
+/** 停止函数；poke() 立即跑一次（如刚提交了视频任务，不必等空闲时的 60 秒间隔） */
+export type StopPoll = (() => void) & { poke: () => void };
+
+export function startVisibilityPoll(tick: () => Promise<PollNext>, firstDelayMs = 0): StopPoll {
   bindActivity();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
   let evenIfIdle = false;
+  // 正在跑的时候被 poke：这一轮的结果可能早于新任务，跑完立刻再跑一次
+  let pokedWhileRunning = false;
 
   const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
@@ -76,6 +81,12 @@ export function startVisibilityPoll(tick: () => Promise<PollNext>, firstDelayMs 
     }
     const delay = typeof next === 'number' ? next : next.delay;
     evenIfIdle = typeof next === 'object' && !!next.evenIfIdle;
+    if (pokedWhileRunning) {
+      pokedWhileRunning = false;
+      evenIfIdle = true;
+      schedule(0);
+      return;
+    }
     schedule(delay);
   };
 
@@ -87,10 +98,23 @@ export function startVisibilityPoll(tick: () => Promise<PollNext>, firstDelayMs 
 
   schedule(firstDelayMs);
 
-  return () => {
+  const stop = (() => {
     stopped = true;
     if (timer) clearTimeout(timer);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', wake);
     activityListeners.delete(wake);
+  }) as StopPoll;
+  stop.poke = () => {
+    if (stopped) return;
+    if (running) {
+      pokedWhileRunning = true;
+      return;
+    }
+    if (timer) clearTimeout(timer);
+    timer = null;
+    // 有了新任务，之后的轮询即使用户闲置也要继续（由下一次 tick 的返回值决定）
+    evenIfIdle = true;
+    run();
   };
+  return stop;
 }

@@ -9,6 +9,10 @@ import { VideoDirectorService } from '../services/video/videoDirectorService';
 import { expandVideoPrompt } from '../services/video/videoPromptExpandService';
 import { stitchVideos } from '../services/video/videoStitchService';
 import { VideoJobService } from '../services/video/videoJobService';
+import { ACTIVE_VIDEO_JOB_STATUSES } from '../../src/types/creativeCanvasVideo';
+
+/** video-events 单条 SSE 连接最长保持时间 */
+const VIDEO_EVENTS_MAX_MS = 60_000;
 import { annotateCapabilityAvailability } from '../services/video/videoModelAvailability';
 import { GcsVideoStorage } from '../services/storage/gcsVideoStorage';
 import { SpaceImageGenerationService } from '../services/spaceImageGenerationService';
@@ -550,6 +554,21 @@ router.post('/api/video-assets/:assetVersionId/download-url', async (req: Reques
  */
 router.get('/api/canvases/:canvasId/video-events', (req: Request, res: Response) => {
   const canvasId = String(req.params.canvasId);
+  const service = VideoJobService.getInstance();
+  const hasActiveJob = () => {
+    try {
+      return service.listJobsByCanvas(canvasId).some((j: any) => ACTIVE_VIDEO_JOB_STATUSES.has(j.status));
+    } catch {
+      return false;
+    }
+  };
+
+  // Cloud Run 按请求计费：挂着的长连接整段计费。新前端已改为轮询，这里只给还没刷新的旧页面兜底——
+  // 没有进行中任务直接回 204：按 EventSource 规范，204 会让浏览器停止自动重连，不再每次挂满 300 秒
+  if (!hasActiveJob()) {
+    res.status(204).end();
+    return;
+  }
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -557,11 +576,12 @@ router.get('/api/canvases/:canvasId/video-events', (req: Request, res: Response)
   res.setHeader('X-Accel-Buffering', 'no'); // Disable proxy buffering for Nginx/Cloud Run
   res.flushHeaders?.();
 
-  // Send connected ping and replay initial active/ready jobs
+  // 断开后 5 秒再连（有任务时继续推送，任务都结束了就会拿到 204 停止）
+  res.write(`retry: 5000\n\n`);
   res.write(`data: ${JSON.stringify({ type: 'connected', canvasId })}\n\n`);
 
   try {
-    const existingJobs = VideoJobService.getInstance().listJobsByCanvas(canvasId);
+    const existingJobs = service.listJobsByCanvas(canvasId);
     if (existingJobs && existingJobs.length > 0) {
       res.write(`data: ${JSON.stringify({ type: 'init_jobs', jobs: existingJobs })}\n\n`);
       for (const j of existingJobs) {
@@ -572,21 +592,34 @@ router.get('/api/canvases/:canvasId/video-events', (req: Request, res: Response)
     console.warn('[videoRoutes] SSE initial replay error:', initErr);
   }
 
-  const unsubscribe = VideoJobService.getInstance().subscribeCanvasEvents(canvasId, res);
+  const unsubscribe = service.subscribeCanvasEvents(canvasId, res);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(keepAliveTimer);
+    clearTimeout(maxLifeTimer);
+    unsubscribe();
+    try {
+      res.end();
+    } catch {
+      // 已断开
+    }
+  };
 
-  // Send 15s keepalive comment to prevent Cloud Run or proxy connection drop
+  // 每 15 秒：保活；任务都结束了就主动断开，不拖到 Cloud Run 的 300 秒超时
   const keepAliveTimer = setInterval(() => {
+    if (!hasActiveJob()) return close();
     try {
       res.write(': keepalive\n\n');
     } catch {
-      clearInterval(keepAliveTimer);
+      close();
     }
   }, 15000);
+  // 每条连接最多 60 秒
+  const maxLifeTimer = setTimeout(close, VIDEO_EVENTS_MAX_MS);
 
-  req.on('close', () => {
-    clearInterval(keepAliveTimer);
-    unsubscribe();
-  });
+  req.on('close', close);
 });
 
 /**

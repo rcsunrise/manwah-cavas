@@ -49,20 +49,8 @@ export function useCanvasVideo(canvasId: string, enabled = true) {
         console.warn('[useCanvasVideo] Failed to fetch canvas jobs:', err);
       });
 
-    // Subscribe to SSE
-    const unsubscribe = VideoGenerationService.subscribeVideoEvents(canvasId, updatedJob => {
-      setJobs(prev => {
-        const idx = prev.findIndex(j => j.id === updatedJob.id);
-        if (idx >= 0) {
-          const next = [...prev];
-          next[idx] = updatedJob;
-          return next;
-        }
-        return [updatedJob, ...prev];
-      });
-    });
-
-    // 兜底轮询（主要靠 SSE）：有进行中任务 3 秒，空闲 60 秒，页面在后台不拉
+    // 任务状态只靠轮询（不挂 SSE 长连接，Cloud Run 按请求计费时长连接整段计费）：
+    // 有进行中任务 3 秒，空闲 60 秒，页面在后台 / 用户闲置不拉；提交新任务时立即拉
     const stopPoll = startVisibilityPoll(async () => {
       let hasActiveJob = false;
       try {
@@ -77,9 +65,10 @@ export function useCanvasVideo(canvasId: string, enabled = true) {
       // 有进行中任务时用户闲置也继续拉，等结果；空闲画布闲置 2 分钟后停
       return { delay: VideoGenerationService.nextJobsPollDelay(hasActiveJob), evenIfIdle: hasActiveJob };
     }, 3_000);
+    const offJobsChanged = VideoGenerationService.onJobsChanged(() => stopPoll.poke());
 
     return () => {
-      unsubscribe();
+      offJobsChanged();
       stopPoll();
     };
   }, [canvasId, enabled]);

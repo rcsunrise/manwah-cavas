@@ -19,6 +19,8 @@ export interface VideoConfigResponse {
 
 const CANVAS_JOBS_REUSE_MS = 2_000;
 const canvasJobsCache = new Map<string, { promise: Promise<VideoJob[]>; at: number; pending: boolean }>();
+/** 画布有新视频任务时通知轮询方立即拉一次（取代常驻的 SSE 长连接） */
+const jobsChangedListeners = new Set<() => void>();
 
 export class VideoGenerationService {
   /**
@@ -156,7 +158,31 @@ export class VideoGenerationService {
       throw new Error(err.error?.message || `Generation submission failed (${res.status})`);
     }
 
-    return res.json();
+    const result = await res.json();
+    VideoGenerationService.notifyJobsChanged();
+    return result;
+  }
+
+  /**
+   * 有新任务提交：清掉列表缓存，让各处轮询立即拉一次并切到 3 秒间隔。
+   * 视频状态只靠轮询更新——Cloud Run 按请求计费时，挂着的 SSE 长连接整段都计费。
+   */
+  public static notifyJobsChanged(): void {
+    canvasJobsCache.clear();
+    jobsChangedListeners.forEach(fn => {
+      try {
+        fn();
+      } catch {
+        // 单个监听方出错不影响其他
+      }
+    });
+  }
+
+  public static onJobsChanged(fn: () => void): () => void {
+    jobsChangedListeners.add(fn);
+    return () => {
+      jobsChangedListeners.delete(fn);
+    };
   }
 
   /**
@@ -247,34 +273,5 @@ export class VideoGenerationService {
       throw new Error(`Failed to obtain playback URL (${res.status})`);
     }
     return res.json();
-  }
-
-  /**
-   * Subscribes to real-time SSE stream for canvas video jobs
-   */
-  public static subscribeVideoEvents(
-    canvasId: string,
-    onJobUpdate: (job: VideoJob) => void
-  ): () => void {
-    const sse = new EventSource(`/api/canvases/${canvasId}/video-events`);
-
-    sse.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'video_job_updated' && data.job) {
-          onJobUpdate(data.job);
-        }
-      } catch (e) {
-        console.warn('[SSE] Failed to parse video event:', e);
-      }
-    };
-
-    sse.onerror = () => {
-      // EventSource reconnect or transient stream close - handled gracefully
-    };
-
-    return () => {
-      sse.close();
-    };
   }
 }

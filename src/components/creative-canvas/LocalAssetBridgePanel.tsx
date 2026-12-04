@@ -134,10 +134,10 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
 
   useEffect(() => {
     updateLocalState();
-    // 设备在线状态 30 秒一查；页面在后台不查，回到前台立即查一次
+    // 设备在线状态 2 分钟一查；页面在后台 / 用户闲置不查，回到前台或一有操作立即查一次
     return startVisibilityPoll(async () => {
       await checkBridgeStatus();
-      return 30_000;
+      return 120_000;
     });
   }, [updateLocalState, checkBridgeStatus]);
 
