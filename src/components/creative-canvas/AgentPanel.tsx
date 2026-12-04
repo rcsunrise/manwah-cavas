@@ -177,6 +177,8 @@ interface AgentPanelProps {
   projectId?: string;
   canvasId?: string;
   assetVersionId?: string;
+  /** 手机端全屏对话：不折叠、不悬浮，隐藏依赖画布的按钮 */
+  mobile?: boolean;
 
   // G0-1 Agent Chat & Conversation Persistence Props
   currentConversation?: AgentConversationRecord | null;
@@ -544,6 +546,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   productDnaVersionId,
   projectId,
   canvasId,
+  mobile = false,
   assetVersionId,
   currentConversation,
   conversationsList = [],
@@ -705,13 +708,15 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       y: Math.round(Math.min(Math.max(r.y, 0), window.innerHeight - 48))
     };
   };
-  const [floatRect, setFloatRect] = useState<FloatRect | null>(() => {
+  const [savedFloatRect, setFloatRect] = useState<FloatRect | null>(() => {
     try {
       const raw = localStorage.getItem(FLOAT_KEY);
       if (raw) return clampFloat(JSON.parse(raw));
     } catch {}
     return null;
   });
+  // 手机端始终铺满，不用桌面上记住的悬浮窗位置
+  const floatRect = mobile ? null : savedFloatRect;
   const saveFloat = (r: FloatRect | null) => {
     try {
       if (r) localStorage.setItem(FLOAT_KEY, JSON.stringify(r));
@@ -1571,7 +1576,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) scrollChatToBottom();
   }, [chatCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (isPanelCollapsed) {
+  if (isPanelCollapsed && !mobile) {
     return (
       <aside className="relative w-14 h-full flex flex-col items-center py-4 bg-[#FDFBF7] border-l border-[#E5E0D8] shrink-0 z-10 shadow-sm select-none transition-all duration-300">
         <button
@@ -1622,6 +1627,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       className={
         floatRect
           ? 'hidden md:flex fixed z-40 flex-col bg-[#FDFBF7] border border-[#E5E0D8] rounded-2xl shadow-2xl overflow-hidden select-none'
+          : mobile
+          ? 'mobile-chat relative w-full h-full flex flex-col bg-[#FDFBF7] pb-[env(safe-area-inset-bottom)]'
           : `relative w-full md:w-[var(--agent-panel-w)] h-full flex flex-col bg-[#FDFBF7] border-l border-[#E5E0D8] shrink-0 z-10 shadow-[-4px_0_24px_rgba(0,0,0,0.02)] select-none ${
               isResizingPanel ? '' : 'transition-[width] duration-300'
             }`
@@ -1662,9 +1669,9 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           if (floatRect && !(e.target as HTMLElement).closest('button, select, input, textarea')) dockAgentPanel();
         }}
         title={floatRect ? '拖动可移动对话窗口，双击标题栏停靠回右侧' : '拖动标题栏可把对话窗口拖成悬浮窗'}
-        className="p-4 md:p-5 border-b border-[#E5E0D8] bg-white/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0 md:cursor-grab active:cursor-grabbing"
+        className={`${mobile ? 'px-3 py-2' : 'p-4 md:p-5 md:cursor-grab active:cursor-grabbing'} border-b border-[#E5E0D8] bg-white/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0`}
       >
-        <div className="flex items-center gap-3 shrink-0">
+        <div className={`${mobile ? 'hidden' : 'flex'} items-center gap-3 shrink-0`}>
           <div className="w-9 h-9 rounded-2xl bg-[#F9F5EF] text-[#B28C5A] flex items-center justify-center border border-[#E5E0D8] shadow-sm shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>
@@ -1720,14 +1727,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               + 新建会话
             </button>
           )}
-          <button
+          {!mobile && <button
             type="button"
             onClick={() => setIsPanelCollapsed(true)}
             className="p-1.5 text-stone-500 hover:text-stone-800 hover:bg-[#F4EFE6] rounded-xl transition-colors"
             title="折叠面板，收起留出画布空间"
           >
             <ChevronRight className="w-4 h-4" />
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -3161,8 +3168,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               <span className="text-[10px] text-stone-500 font-mono">Lane 3 · Chat</span>
             </div>
 
-            {/* Local Asset Bridge Connector Panel */}
-            <LocalAssetBridgePanel
+            {/* Local Asset Bridge Connector Panel（手机上读不了本地文件夹，不显示） */}
+            {!mobile && <LocalAssetBridgePanel
               onImportAsMainImage={onUploadFile}
               onAddAsStyleRef={(url) => setStyleRefImages?.(prev => [...prev, url])}
               onImportAsRefDoc={(name, text) => {
@@ -3173,7 +3180,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 window.dispatchEvent(new CustomEvent('canvas:fabric-main', { detail: { id: asset.id, name: asset.name, previewUrl: asset.previewUrl } }));
                 runAgentAction('textile_poster', { textileMain: asset.path });
               }}
-            />
+            />}
 
             {/* Conversation Guidelines：对话刚开始时展示 */}
             {messages.length <= 2 && (
@@ -3439,7 +3446,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => window.dispatchEvent(new CustomEvent('canvas:select-node', { detail: { nodeId: msg.imageCard!.nodeId } }))}
-                              className="px-2.5 py-1 rounded-lg border border-[#E5E0D8] hover:bg-white text-stone-600 text-[10px] font-bold transition-colors cursor-pointer"
+                              className="desktop-only px-2.5 py-1 rounded-lg border border-[#E5E0D8] hover:bg-white text-stone-600 text-[10px] font-bold transition-colors cursor-pointer"
                               title="在画布的流程链路里定位这张图"
                             >
                               在画布定位

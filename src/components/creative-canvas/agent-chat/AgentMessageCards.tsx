@@ -222,7 +222,7 @@ const TaskCardView: React.FC<{ card: AgentTaskCard; onRetry?: (retry: NonNullabl
         <button
           type="button"
           onClick={() => window.dispatchEvent(new CustomEvent('canvas:select-node', { detail: card.locate }))}
-          className="mt-1 flex items-center gap-1 text-[10px] font-bold text-[#8C6F43] hover:text-[#B28C5A] cursor-pointer"
+          className="desktop-only mt-1 flex items-center gap-1 text-[10px] font-bold text-[#8C6F43] hover:text-[#B28C5A] cursor-pointer"
         >
           <Crosshair className="w-3 h-3" />
           在画布定位

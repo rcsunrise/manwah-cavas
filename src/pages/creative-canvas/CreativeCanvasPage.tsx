@@ -4,6 +4,8 @@ import { startVisibilityPoll } from '../../utils/visibilityPoll';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ReactFlowProvider } from '@xyflow/react';
 import { WorkflowHeader } from '../../components/creative-canvas/WorkflowHeader';
+import { MobileChatHeader } from '../../components/creative-canvas/MobileChatHeader';
+import { useIsMobileView } from '../../hooks/useIsMobileView';
 import { CanvasWorkspace } from '../../components/creative-canvas/CanvasWorkspace';
 import { AgentPanel } from '../../components/creative-canvas/AgentPanel';
 import { BatchConfirmModal } from '../../components/creative-canvas/BatchConfirmModal';
@@ -14,7 +16,8 @@ import { AssetVersionModal } from '../../components/creative-canvas/AssetVersion
 import { GptImagePreviewModal } from '../../components/creative-canvas/GptImagePreviewModal';
 import { VideoCreationPanel } from '../../components/creative-canvas/video/VideoCreationPanel';
 import { StorageManagerModal } from '../../components/creative-canvas/StorageManagerModal';
-import { useCreativeCanvasWorkspace } from '../../hooks/useCreativeCanvasWorkspace';
+import { useCreativeCanvasWorkspace, isMainProductNodeId } from '../../hooks/useCreativeCanvasWorkspace';
+import { MobileProductBar, MobileProduct } from '../../components/creative-canvas/MobileProductBar';
 import { downloadFileWithFallback } from '../../lib/storage/fileDownload';
 import { createDefaultNinePlan } from '../../services/posterStudioService';
 import { VideoGenerationService } from '../../services/videoGenerationService';
@@ -880,6 +883,23 @@ export default function CreativeCanvasPage() {
     };
   }, [restoreNodeWorkflow]);
 
+  // 手机端只显示全屏对话，画布数据和自动保存照常在后台运行
+  const isMobileView = useIsMobileView();
+  // 手机上看不到画布节点：把产品节点（含节点自带的回调）交给“当前产品”条
+  const mobileProducts = React.useMemo<MobileProduct[]>(() => {
+    if (!isMobileView) return [];
+    return augmentedNodes
+      .filter((n: any) => n.id === 'img-node-1' || n.type === 'productImageNode' || n.type === 'productImage')
+      .map((n: any) => ({ id: n.id, isMain: isMainProductNodeId(n.id), data: n.data }))
+      .sort((a, b) => Number(b.isMain) - Number(a.isMain));
+  }, [isMobileView, augmentedNodes]);
+  const handleMobileAddProduct = React.useCallback((file: File) => {
+    const main = mobileProducts.find(p => p.isMain);
+    // 还没有主产品图：这张做主产品（提取 DNA）；已有就加为新产品节点
+    if (!main?.data?.imageUrl) handleUploadFile(file);
+    else handleAddProductNode(file);
+  }, [mobileProducts, handleUploadFile, handleAddProductNode]);
+
   const handleExportJson = React.useCallback(async () => {
     try {
       if (exportCanvasJson) {
@@ -909,6 +929,14 @@ export default function CreativeCanvasPage() {
   return (
     <div className="w-screen h-screen h-[100dvh] flex flex-col bg-[#FAF8F5] overflow-hidden fixed inset-0 z-50">
       <ImageLightboxHost />
+      {isMobileView ? (
+        <MobileChatHeader
+          workspaceName={workspaceId ? `企划空间 #${workspaceId}` : '新建立体视觉企划案'}
+          saveStatus={saveStatus}
+          isOpenInOtherTab={isOpenInOtherTab}
+          onSaveDraftNow={handleSaveDraftNow}
+        />
+      ) : (
       <WorkflowHeader
         workspaceName={workspaceId ? `企划空间 #${workspaceId}` : '新建立体视觉企划案'}
         saveStatus={saveStatus}
@@ -930,8 +958,11 @@ export default function CreativeCanvasPage() {
         onExportJson={handleExportJson}
         onImportJson={handleImportJson}
       />
-      <div className="flex-1 flex w-full h-[calc(100dvh-3.5rem)] overflow-hidden relative">
+      )}
+      {isMobileView && <MobileProductBar products={mobileProducts} onAddProduct={handleMobileAddProduct} />}
+      <div className={`flex-1 flex w-full overflow-hidden relative ${isMobileView ? 'min-h-0' : 'h-[calc(100dvh-3.5rem)]'}`}>
         <ReactFlowProvider>
+          {!isMobileView && (
           <div className="flex-1 relative h-full overflow-hidden">
             <CanvasWorkspace
               workspaceId={workspaceId}
@@ -959,7 +990,9 @@ export default function CreativeCanvasPage() {
               setSelectedResolution={setSelectedResolution}
             />
           </div>
+          )}
           <AgentPanel
+            mobile={isMobileView}
             messages={messages}
             uploadState={uploadState}
             errorMessage={errorMessage}
