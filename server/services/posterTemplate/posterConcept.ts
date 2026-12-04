@@ -12,8 +12,89 @@ import { CatalogCoffeeTable, catalogCandidatesRule, catalogTableHeroRule, Coffee
 export const PILLOW_RULE =
   '一对同款带图案的抱枕，颜色必须和沙发面料明显区分开（不要和沙发同色系、同明度），用和场景配色呼应的点缀色或对比色，如米白、燕麦、驼色、焦糖、陶土、雾蓝、墨绿与金色等，图案清晰（几何、线条、植物纹等）；和沙发放在一起要协调、有层次。';
 
+/**
+ * 功能卖点标注（按摩、加热、律动等）：不交给生图模型画——它一画透视、按摩球、符号和中文标注，
+ * 沙发就会被重画变形、字也是乱码。生图只出干净的场景，符号和标注由排版时用矢量图形 + 真实字体叠加（functionOverlay.ts）。
+ */
+export type FunctionEffectKind = 'massage' | 'heat' | 'rhythm' | 'recline' | 'feature';
+export const FUNCTION_EFFECT_KINDS: FunctionEffectKind[] = ['massage', 'heat', 'rhythm', 'recline', 'feature'];
+export const MAX_FUNCTION_EFFECTS = 4;
+
+export interface FunctionEffect {
+  kind: FunctionEffectKind;
+  /** 2–6 字，如“柔性按摩” */
+  label: string;
+  /** 一句短说明，如“双球上下揉按” */
+  desc: string;
+  /** 给视觉定位用：符号画在沙发哪个部位 */
+  locate: string;
+}
+
+const FUNCTION_WORD_RE = /按摩|揉按|加热|发热|恒温|热敷|律动|震动|振动|电动|躺平|零重力|USB|无线充/i;
+
+/** 用户要求里提到了要展示的功能（按摩、加热、律动等） */
+export function wantsFunctionEffects(hint: string | undefined): boolean {
+  return Boolean(hint && FUNCTION_WORD_RE.test(hint));
+}
+
+const EFFECT_LOCATE: Record<FunctionEffectKind, string> = {
+  massage: '沙发靠背中部（靠背正面、人物背后的那块靠背区域）',
+  heat: '沙发座位的座面（坐垫上表面）',
+  rhythm: '沙发座位下方的底座与座垫前沿',
+  recline: '沙发伸出的脚踏',
+  feature: '沙发扶手'
+};
+
+/** 不画功能示意时，把场景 / 道具 / 人物描述里的透视、符号、标注句段去掉，免得出图模型照着画 */
+export function stripEffectMentions(text: string): string {
+  const re = /透视|剖面|X\s*光|内部结构|按摩球|按摩头|符号|图标|箭头|波纹|声波|热浪|热气|光圈|光环|标注|示意|字样|文字/i;
+  if (!re.test(text)) return text;
+  return text
+    .split(/(?<=[，；。、,;])/)
+    .filter(seg => !re.test(seg))
+    .join('')
+    .replace(/[，；、,;]+$/, '');
+}
+
+export function sanitizeFunctionEffects(raw: unknown): FunctionEffect[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FunctionEffect[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as any;
+    const kind: FunctionEffectKind = FUNCTION_EFFECT_KINDS.includes(r.kind) ? r.kind : 'feature';
+    const label = typeof r.label === 'string' ? r.label.trim().slice(0, 6) : '';
+    if (!label) continue;
+    const desc = typeof r.desc === 'string' ? r.desc.trim().slice(0, 14) : '';
+    const locate = typeof r.locate === 'string' && r.locate.trim() ? r.locate.trim().slice(0, 60) : EFFECT_LOCATE[kind];
+    out.push({ kind, label, desc, locate });
+    if (out.length >= MAX_FUNCTION_EFFECTS) break;
+  }
+  return out;
+}
+
 /** 单椅（单人沙发、功能单椅、休闲椅）默认不放抱枕：座位本来就小，加抱枕会挡住造型、改变产品原样 */
-export const NO_PILLOW_RULE = '这款是单椅：画面里不放抱枕、靠垫或毯子，座面和靠背保持产品图原样。';
+export const NO_PILLOW_RULE = '这款是单椅：整个画面里都不要出现抱枕、靠垫或毯子——座位上、扶手上、地毯上、地面上、茶几旁都不放（参考图里有抱枕也不要画）；座面和靠背保持产品图原样。';
+
+const SINGLE_SEAT_QUESTION = '图中这件家具是不是单人座（只有一个座位，如单人沙发、功能单椅、躺椅、休闲椅）？两个及以上座位的沙发回答“否”。只回答 “是” 或 “否”。';
+
+/** 单独问一次视觉模型“是不是单椅”（构思 JSON 里的 singleSeat 字段模型常常顺手填 false，不可靠）；看不了时返回 null */
+async function askSingleSeat(image: { data: string; mimeType: string }, userId: string): Promise<boolean | null> {
+  try {
+    const r = await chatCompletionText({
+      prompt: SINGLE_SEAT_QUESTION,
+      images: [{ mimeType: image.mimeType || 'image/jpeg', data: image.data.replace(/^data:[^;]+;base64,/, '') }],
+      temperature: 0,
+      userId
+    });
+    if (/^\s*是/.test(r.text)) return true;
+    if (/^\s*否/.test(r.text)) return false;
+    return null;
+  } catch (err: any) {
+    console.warn('[PosterConcept] 单椅判断失败，按构思结果处理:', err?.message || err);
+    return null;
+  }
+}
 
 const SINGLE_SEAT_RE = /单椅|单人|单位沙发|1\s*人位|一人位|休闲椅|功能椅|躺椅|摇椅|老虎椅|贵妃椅|懒人椅|按摩椅|armchair|recliner|lounge\s*chair|accent\s*chair/i;
 
@@ -101,6 +182,8 @@ export interface PosterConcept {
   singleSeat?: boolean;
   /** 画面放不放抱枕：单椅默认 false（用户明确要抱枕除外）；旧概念没有这个字段时按 DNA 判断 */
   pillows?: boolean;
+  /** 要在主场景上标注的功能（按摩、加热、律动…）：排版时叠加矢量符号与真实字体标注，生图不画 */
+  functionEffects?: FunctionEffect[];
   /** 用户附图的角色，顺序与附图一致 */
   attachmentRoles?: AttachmentRole[];
 }
@@ -310,6 +393,18 @@ function tableRuleFor(input: PosterConceptInput): string {
   return input.tableStyle || !input.tableCandidates?.length ? coffeeTableRule(input.tableStyle) : coffeeTableCandidatesRule(input.tableCandidates);
 }
 
+function functionEffectBlock(input: PosterConceptInput): string {
+  if (!wantsFunctionEffects(input.hint)) return '';
+  return `[功能标注（用户要求展示功能时必须遵守）]
+用户要求展示的功能（如背部按摩、座位加热、律动），写进 functionEffects，每个功能一项，最多 ${MAX_FUNCTION_EFFECTS} 项：
+- kind：massage（按摩）/ heat（加热）/ rhythm（律动、震动）/ recline（电动躺、脚踏）/ feature（其他）。
+- label：2–6 字，如“柔性按摩”“座位加热”“律动放松”；desc：6–12 字，写清这个功能怎么工作，如“双球上下揉按”“恒温暖意舒缓”“随乐律动按摩”。
+- locate：符号放在沙发哪个部位，如“沙发靠背中部（人物背后）”“座位座面”“座位下方底座”。
+这些功能符号和标注会在排版时用矢量图形和真实字体叠加到画面上（按摩会画成靠背上的透视窗和两颗上下移动的按摩球，加热画成热浪，律动画成波纹）。
+所以 scene、props、person 里一律不要写透视、剖面、按摩球、符号、图标、箭头、波纹、热浪、光圈、标注或任何文字——主场景只要一张干净真实的照片，沙发外观和产品图完全一致；用户要的人物照常写进 person（姿态放松，自然靠在靠背上）。
+`;
+}
+
 function pillowConceptRule(input: PosterConceptInput): string {
   if (wantsPillow(input.hint)) return PILLOW_RULE;
   if (isSingleSeatDna(input.dna)) return `${NO_PILLOW_RULE}props 和 scene 里都不要写抱枕，singleSeat 输出 true。`;
@@ -354,7 +449,7 @@ ${input.planContext ? `\n[已有企划参考]\n${input.planContext}\n` : ''}${hi
 6. 画面分三层：前景（地面、地毯边缘或道具，可有少量虚化的植物、水面、沙砾）、中景（沙发）、远景（标志性主体与风景）。可以大胆、可以超现实，但光影和材质要像真实摄影。
 7. 标题压在画面一侧的上方：那里是天空、远景或主体的大曲面，明暗均匀、没有密集的小物件即可，不要画成一面空墙。
 
-[细节 ${clampDetailCount(input.detailCount)} 格]
+${functionEffectBlock(input)}[细节 ${clampDetailCount(input.detailCount)} 格]
 details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不重复。
 只能选产品上真实存在、图里看得见的部位（通常是扶手、靠背、沙发脚，也可以是侧面分割、金属饰条等），不要编造功能、参数、检测或材质承诺。
 扶手一定要完整展示：locate 写成“整只扶手（从扶手顶面到落地处、从前端到与靠背相接处）”，不要只框扶手的一部分。
@@ -379,6 +474,7 @@ details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不�
   "palette": "场景配色，20–50 字：2–3 个主色 + 与产品色的关系（呼应或对比）",
   "lighting": "时间与光线，20–50 字：时刻、主光方向、光效",
   "props": "道具呼应，30–70 字：边几或茶几（形状与材质）、摆件、地毯或地面、一对同款抱枕的颜色与图案（颜色要和沙发明显区分；单椅不写抱枕）",
+  "functionEffects": [${wantsFunctionEffects(input.hint) ? '{"kind": "massage", "label": "柔性按摩", "desc": "双球上下揉按", "locate": "沙发靠背中部（人物背后）"}' : ''}],
   "singleSeat": "产品是不是单椅（只有一个座位，如单人沙发、功能单椅、休闲椅），true 或 false",
   "scene": "把上面五项连成一段完整的画面描述，180–300 字，给摄影师看。不要描述沙发本身的造型（以产品图为准），不要出现任何文字或标牌。",
   "tableStyle": "从茶几候选或茶几目录里挑中的 id（没有候选时输出空字符串）",
@@ -578,6 +674,7 @@ export function sanitizeConcept(raw: any): PosterConcept {
     functionOpen: raw?.functionOpen === true || raw?.functionOpen === 'true',
     person: cut(raw?.person, 80, ''),
     singleSeat: raw?.singleSeat === true || raw?.singleSeat === 'true',
+    functionEffects: sanitizeFunctionEffects(raw?.functionEffects),
     ...(raw?.pillows === false || raw?.pillows === 'false' ? { pillows: false } : raw?.pillows === true || raw?.pillows === 'true' ? { pillows: true } : {}),
     attachmentRoles: Array.isArray(raw?.attachmentRoles)
       ? raw.attachmentRoles.slice(0, 10).map((r: any): AttachmentRole => (r === 'detail' || r === 'product' || r === 'scene' ? r : 'ignore'))
@@ -610,6 +707,10 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
     (img): img is { data: string; mimeType: string } => Boolean(img?.data)
   );
   const imageParts: any[] = orderedImages.map(img => ({ inlineData: { mimeType: img.mimeType || 'image/jpeg', data: img.data.replace(/^data:[^;]+;base64,/, '') } }));
+
+  // 和构思并行问一次“是不是单椅”，不额外等待；DNA 已说明是单椅或用户明确要抱枕时不用问
+  const singleSeatCheck: Promise<boolean | null> =
+    input.productImage && !isSingleSeatDna(input.dna) && !wantsPillow(input.hint) ? askSingleSeat(input.productImage, userId) : Promise.resolve(null);
 
   let lastErr: any = null;
   let collided: PosterConcept | null = null;
@@ -664,8 +765,18 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
     concept.angle = angle?.id;
     // 默认不要人物：用户要求里没明确提人物 / 模特时，模型写了也清掉
     if (!wantsPerson(input.hint)) concept.person = '';
+    // 功能标注只在用户要求展示功能时做；做的话场景描述里的透视、符号、标注都去掉，交给排版叠加
+    if (!wantsFunctionEffects(input.hint)) concept.functionEffects = [];
+    if (concept.functionEffects?.length) {
+      concept.scene = stripEffectMentions(concept.scene);
+      concept.props = stripEffectMentions(concept.props);
+      if (concept.person) concept.person = stripEffectMentions(concept.person);
+    }
     // 单椅默认不放抱枕（用户明确要抱枕除外），场景 / 道具描述里写到的抱枕也去掉
-    concept.singleSeat = concept.singleSeat || isSingleSeatDna(input.dna);
+    const seatVerdict = await singleSeatCheck;
+    const modelSaysSingle = Boolean(concept.singleSeat);
+    concept.singleSeat = modelSaysSingle || isSingleSeatDna(input.dna) || seatVerdict === true;
+    console.info(`[PosterConcept] 单椅判断：构思=${modelSaysSingle} DNA=${isSingleSeatDna(input.dna)} 视觉=${seatVerdict} → ${concept.singleSeat ? '不放抱枕' : '放抱枕'}${wantsPillow(input.hint) ? '（用户要求抱枕）' : ''}`);
     concept.pillows = wantsPillow(input.hint) || !concept.singleSeat;
     if (!concept.pillows) {
       concept.scene = stripPillowMentions(concept.scene);
@@ -705,6 +816,8 @@ export function buildTemplateAHeroPrompt(
   const side = concept.titleSide === 'right' ? '右' : '左';
   // 旧概念没有 pillows 字段：按 DNA 判断是不是单椅
   const pillows = concept.pillows ?? !(concept.singleSeat || isSingleSeatDna(dna));
+  const hasEffects = Boolean(concept.functionEffects?.length);
+  const clean = (t: string) => (hasEffects ? stripEffectMentions(t) : t);
   const catalogTable = findCatalogTable(concept.tableStyle);
   const other = concept.titleSide === 'right' ? '左' : '右';
   const dnaLines: string[] = [];
@@ -723,7 +836,7 @@ export function buildTemplateAHeroPrompt(
     concept.vista ? `远景：${concept.vista}` : '',
     concept.palette ? `配色：${concept.palette}` : '',
     concept.lighting ? `光线：${concept.lighting}` : '',
-    concept.props ? `道具：${pillows ? concept.props : stripPillowMentions(concept.props)}` : ''
+    concept.props ? `道具：${clean(pillows ? concept.props : stripPillowMentions(concept.props))}` : ''
   ].filter(Boolean);
 
   return `高端家具品牌商业海报的主场景摄影，主题「${concept.name}」：${concept.idea}
@@ -744,7 +857,7 @@ ${
 `
       : ''
   }[场景]
-${pillows ? concept.scene : stripPillowMentions(concept.scene)}
+${clean(pillows ? concept.scene : stripPillowMentions(concept.scene))}
 ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 [背景是这张图的重点]
 这是一张开阔的大场景海报：背景不能是一面平墙、封闭的室内房间或普通客厅。标志性主体（建筑结构或自然地貌）要大、要占据画面上半部，并向远处延伸出纵深；一直能看到地平线或天空。
@@ -760,7 +873,7 @@ ${pillows ? PILLOW_RULE : NO_PILLOW_RULE}
 [茶几]
 ${catalogTable ? catalogTableHeroRule(catalogTable) : coffeeTableRule(findCoffeeTableStyle(concept.tableStyle))}
 茶几上的花器、绿植要低矮，放在茶几远离扶手的一侧；画面里任何花瓶、绿植、枝叶都不能挡在沙发两侧扶手前面，两只扶手要完整露出。
-${concept.person ? `[人物] ${concept.person}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。` : '画面里不要出现人物。'}
+${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透视窗、按摩球、热浪、波纹、箭头、图标和标注会在后期用矢量图形叠加：画面里一律不要画这些，也不要把沙发画成剖面或半透明；沙发外观、靠背、座位和脚踏的形状与产品图完全一致。\n' : ''}${concept.person ? `[人物] ${clean(concept.person)}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。` : '画面里不要出现人物。'}
 画面${side}上方（约画面宽度 40%、高度 40% 的区域）后期要排版标题：这里是天空、远景或结构的大曲面，明暗均匀，不放植物、树枝、灯具、密集的小物件和强高光点（植物只能放在画面另一侧或前景角落）；但不要画成一面空墙。
 商业中画幅相机质感，材质和光影像真实摄影。
 

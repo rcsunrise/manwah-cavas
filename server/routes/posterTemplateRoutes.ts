@@ -270,16 +270,25 @@ router.post('/template-a/compose', async (req: AuthenticatedRequest, res: Respon
 
     // 同一次视觉调用里顺带框出产品整体，排版时标题避开它
     const PRODUCT_KEY = '__product';
+    const EFFECT_KEY = '__effect_';
     const { details: allLocated, warnings } = await locateDetails(
       hero,
       [
         ...concept.details.map(d => ({ key: d.key, locate: d.locate })),
-        { key: PRODUCT_KEY, locate: '画面中的主角沙发整体（从靠背顶部到沙发脚、从一侧扶手外沿到另一侧扶手外沿）' }
+        { key: PRODUCT_KEY, locate: '画面中的主角沙发整体（从靠背顶部到沙发脚、从一侧扶手外沿到另一侧扶手外沿）' },
+        ...(concept.functionEffects || []).map((e, i) => ({ key: `${EFFECT_KEY}${i}`, locate: `画面中主角沙发的${e.locate}` }))
       ],
       userIdOf(req)
     );
     const productLocated = allLocated.find(d => d.key === PRODUCT_KEY);
-    const located = allLocated.filter(d => d.key !== PRODUCT_KEY);
+    const located = allLocated.filter(d => d.key !== PRODUCT_KEY && !d.key.startsWith(EFFECT_KEY));
+    // 功能标注的部位只认视觉模型真实框出来的（兜底的默认框会把符号画到错地方）
+    const effects = (concept.functionEffects || [])
+      .map((e, i) => {
+        const d = allLocated.find(x => x.key === `${EFFECT_KEY}${i}`);
+        return d?.source === 'vision' ? { kind: e.kind, label: e.label, desc: e.desc, box: d.box } : null;
+      })
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
     const crops = await Promise.all(
       located.map(async (d, i) => {
         // 用户补拍了这个部位：细节格直接用实拍（在实拍里框出部位再裁，框不出就整张居中裁），比从生成图里裁更真实
@@ -310,7 +319,8 @@ router.post('/template-a/compose', async (req: AuthenticatedRequest, res: Respon
       accentColor: concept.accentColor,
       stripColor: concept.stripColor,
       details: concept.details.map((d, i) => ({ image: crops[i], title: d.title, desc: d.desc })),
-      productBox: productLocated?.source === 'vision' ? productLocated.box : undefined
+      productBox: productLocated?.source === 'vision' ? productLocated.box : undefined,
+      effects
     });
     res.json({
       success: true,
@@ -320,7 +330,7 @@ router.post('/template-a/compose', async (req: AuthenticatedRequest, res: Respon
       layout: result.layout,
       details: located,
       productBox: productLocated?.source === 'vision' ? productLocated.box : null,
-      warnings: warnings.filter(w => !w.includes('主角沙发整体'))
+      warnings: warnings.filter(w => !w.includes('主角沙发'))
     });
   } catch (err: any) {
     sendError(res, err, '模板排版合成失败');

@@ -1,6 +1,8 @@
 import sharp from 'sharp';
 import type { OverlayOptions } from 'sharp';
 import { renderText, RenderedText, TextStyle } from './posterFonts';
+import { functionOverlayLayers } from './functionOverlay';
+import type { FunctionEffectKind } from './posterConcept';
 
 /**
  * 模板 A：上方主场景 + 左上（或右上）标题区 + 底部三栏细节解析。
@@ -80,6 +82,8 @@ export interface TemplateAInput {
   details: TemplateADetail[];
   /** 主角产品在 hero 原图中的位置（归一化 0–1），标题文字会避开它 */
   productBox?: NormRect;
+  /** 功能标注（按摩、加热、律动…）：box 是对应部位在 hero 原图中的位置，叠加矢量符号与标注卡 */
+  effects?: Array<{ kind: FunctionEffectKind; label: string; desc?: string; box: NormRect }>;
 }
 
 export interface NormRect {
@@ -358,6 +362,21 @@ export async function composeTemplateA(input: TemplateAInput): Promise<TemplateA
     const scrimW = Math.round(W * 0.6);
     const scrimH = Math.min(HERO_H, cursorY + Math.round(HERO_H * 0.14));
     overlays.push({ input: scrimSvg(scrimW, scrimH, titleSide, scheme), left: titleSide === 'left' ? 0 : W - scrimW, top: 0 });
+  }
+  // 功能标注：符号画在对应部位上，标注卡放在产品两侧、避开标题区
+  if (input.effects?.length) {
+    const placed = (
+      await Promise.all(
+        input.effects.map(async e => {
+          const rect = await mapBoxToCover(input.hero, e.box, W, HERO_H);
+          return rect ? { kind: e.kind, label: e.label, desc: e.desc, rect } : null;
+        })
+      )
+    ).filter((e): e is NonNullable<typeof e> => Boolean(e));
+    const titleRect: PixelRect = titleSide === 'left'
+      ? { left: 0, top: 0, right: marginX + textMaxW, bottom: cursorY + 24 * S }
+      : { left: W - marginX - textMaxW, top: 0, right: W, bottom: cursorY + 24 * S };
+    overlays.push(...(await functionOverlayLayers({ width: W, height: HERO_H, scale: S, accent, effects: placed, productRect, avoid: blocks.length ? [titleRect] : [] })));
   }
   overlays.push(...titleLayers);
 
