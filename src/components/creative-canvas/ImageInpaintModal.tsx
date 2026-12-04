@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { getAuthHeaders } from '../../utils/apiUtils';
+
+const PROVIDER_LABELS: Record<string, string> = { tiantoken: 'TianToken', vectorengine: 'VectorEngine', routerhub: 'RouterHub' };
 import {
   Paintbrush,
   Eraser,
@@ -88,6 +90,28 @@ export const ImageInpaintModal: React.FC<ImageInpaintModalProps> = ({
   );
   const [resolutionToUse, setResolutionToUse] = useState<string>(selectedResolution || '2K');
   const [preserveDna, setPreserveDna] = useState<boolean>(true);
+
+  // 出图实际走的通道（按部门配置 + 模型支持情况由服务端判断），用于显示在“生成引擎与模型”旁边
+  const [providerInfo, setProviderInfo] = useState<{ provider: string; configured: boolean; switchedToFallback?: boolean; fallbackProvider?: string | null } | null>(null);
+  const [providerInfoError, setProviderInfoError] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setProviderInfoError(false);
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const resp = await fetch(`/api/gateway/image-provider?model=${encodeURIComponent(modelToUse)}`, { headers });
+        if (!resp.ok) throw new Error(String(resp.status));
+        const data = await resp.json();
+        if (!cancelled) setProviderInfo(data);
+      } catch {
+        if (!cancelled) setProviderInfoError(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [modelToUse]);
 
   // Generation & Results state
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -876,7 +900,18 @@ export const ImageInpaintModal: React.FC<ImageInpaintModalProps> = ({
             <div className="space-y-1.5 pt-2 border-t border-stone-800">
               <label className="text-xs font-bold text-stone-300 flex items-center justify-between">
                 <span>生成引擎与模型</span>
-                <span className="text-[10px] font-mono text-amber-400">已配置 VectorEngine API</span>
+                <span
+                  className={`text-[10px] font-mono ${providerInfo && !providerInfo.configured ? 'text-red-400' : 'text-amber-400'}`}
+                  title={providerInfo?.fallbackProvider ? `主通道失败时自动切换到 ${PROVIDER_LABELS[providerInfo.fallbackProvider] || providerInfo.fallbackProvider}` : undefined}
+                >
+                  {providerInfoError
+                    ? '通道读取失败'
+                    : !providerInfo
+                      ? '读取通道…'
+                      : !providerInfo.configured
+                        ? '未配置可用 API'
+                        : `通道：${PROVIDER_LABELS[providerInfo.provider] || providerInfo.provider}${providerInfo.switchedToFallback ? '（备用）' : ''}`}
+                </span>
               </label>
 
               <select

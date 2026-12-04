@@ -635,6 +635,37 @@ async function startServer() {
 
   // API Route to proxy to API Gateway
   // Endpoint: /api/gateway/generate-image
+  // 当前用户出图实际会走哪个通道（与下面 generate-image 的选路一致：主通道不支持该模型时换备用通道）。只返回通道名，不含密钥
+  app.get('/api/gateway/image-provider', authenticateToken as any, async (req, res) => {
+    try {
+      const userId = (req as any).user?.id;
+      const model = String(req.query.model || '');
+      const config = await resolveApiConfig(userId);
+      const configured = isProviderKeyValid(config.apiKey);
+      let provider = config.provider;
+      let switchedToFallback = false;
+      const fallback = await getFallbackConfig(config.deptId, config.method1Key).catch(() => null);
+      let supported: readonly string[] | null = null;
+      try {
+        supported = model ? resolveImageModel(model, 'image_edit').supportedProviders : null;
+      } catch {
+        supported = null;
+      }
+      if (supported && !supported.includes(provider) && fallback && supported.includes(fallback.provider) && isProviderKeyValid(fallback.apiKey)) {
+        provider = fallback.provider;
+        switchedToFallback = true;
+      }
+      res.json({
+        provider,
+        configured,
+        switchedToFallback,
+        fallbackProvider: fallback && fallback.provider !== provider && isProviderKeyValid(fallback.apiKey) ? fallback.provider : null
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: { message: error?.message || '读取通道配置失败' } });
+    }
+  });
+
   app.post('/api/gateway/generate-image', requireUserOrInternal as any, async (req, res) => {
     try {
       let { prompt, model = "openai/gpt-image-2", generationIntent, aspectRatio = "1:1", images = [], resolution = "1K", seed, size, quality, format, output_format, background, moderation, mask } = req.body;
