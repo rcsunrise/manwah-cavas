@@ -12,7 +12,7 @@ import projectRoutes from './server/routes/projectRoutes';
 import agentRoutes from './server/routes/agentRoutes';
 import agentConversationRoutes from './server/routes/agentConversationRoutes';
 import imageTextEditRoutes from './server/routes/imageTextEditRoutes';
-import canvasRoutes from './server/routes/canvasRoutes';
+import canvasRoutes, { getAssetFromStore } from './server/routes/canvasRoutes';
 import thumbnailRoutes from './server/routes/thumbnailRoutes';
 import { PAID_RETRY_MAX_ELAPSED_MS } from './server/lib/transientNetwork';
 import assetRoutes from './server/routes/assetRoutes';
@@ -1062,7 +1062,15 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
             declaredMimeType: internal.mimeType
           });
         } else {
-          materializedReferences.push(reference);
+          // 画布图片在 Supabase 上的公开地址：本机 .data/canvas_assets 有同一份，直接读本地，
+          // 不用再从 Supabase 下载（这边下载只有几十 KB/s，几 MB 的 PNG 会超时）
+          const storageKey = reference.source.match(/\/storage\/v1\/object\/public\/creative-canvas-assets\/([^?#]+)/)?.[1];
+          const localAsset = storageKey ? getAssetFromStore(decodeURIComponent(storageKey)) : null;
+          if (localAsset?.dataUrl?.startsWith('data:image/')) {
+            materializedReferences.push({ ...reference, source: localAsset.dataUrl, declaredMimeType: undefined });
+          } else {
+            materializedReferences.push(reference);
+          }
         }
       }
 

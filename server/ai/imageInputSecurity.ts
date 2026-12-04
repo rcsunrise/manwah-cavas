@@ -74,7 +74,15 @@ export async function assertSafeRemoteUrl(value: string): Promise<URL> {
 
 async function fetchRemoteImage(value: string, redirectCount = 0, timeoutMs = 15_000): Promise<{ buffer: Buffer; contentType: string; finalUrl: string }> {
   const url = await assertSafeRemoteUrl(value);
-  const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+  let response: Response;
+  try {
+    response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error: any) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw new ProviderError(`参考图下载超时（${Math.round(timeoutMs / 1000)} 秒内没下完：${url.hostname}），请稍后重试。`, 'timeout', 504, true);
+    }
+    throw error;
+  }
   if (response.status >= 300 && response.status < 400) {
     const location = response.headers.get('location');
     if (!location || redirectCount >= MAX_REDIRECTS) {

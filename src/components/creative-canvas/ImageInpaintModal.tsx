@@ -526,7 +526,14 @@ export const ImageInpaintModal: React.FC<ImageInpaintModalProps> = ({
       setGenDurationMs(Date.now() - genStartedAt);
     } catch (err: any) {
       console.error('Inpainting failed:', err);
-      setGenError(err?.message || '局部重绘请求异常，请检查网络或更换模型重试');
+      const message = String(err?.message || '局部重绘请求异常，请检查网络或更换模型重试');
+      // 通道暂时不支持这个模型的蒙版编辑（上游 mask_unsupported）：提示换成实测可用的模型，不自动换（价格不同）
+      const maskUnsupported = /蒙版|mask/i.test(message) && /没有可用|不支持|unsupported/i.test(message);
+      setGenError(
+        maskUnsupported && modelToUse !== 'gpt-image-2-c'
+          ? `${message}。可以把模型换成“GPT Image 2-c”再试（该模型的局部重绘已验证可用）。`
+          : message
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -931,7 +938,7 @@ export const ImageInpaintModal: React.FC<ImageInpaintModalProps> = ({
                   <option value="openai/gpt-image-2.5-flare-c">GPT 2.5 Flare (高保真原画 · 局部Mask重绘)</option>
                   <option value="openai/gpt-image-2.5-sunburst-c">GPT 2.5 Sunburst (旗舰级高光细节 · 质感重绘)</option>
                   <option value="gpt-image-2">GPT Image 2 (电影级写实)</option>
-                  <option value="gpt-image-2-all">GPT Image 2-all (全能写实增强)</option>
+                  <option value="gpt-image-2-all" disabled>GPT Image 2-all (不支持蒙版局部重绘)</option>
                 </optgroup>
               </select>
 
