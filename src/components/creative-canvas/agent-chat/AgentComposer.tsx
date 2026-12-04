@@ -222,11 +222,13 @@ export const AgentComposer: React.FC<AgentComposerProps> = ({
   };
 
   // 点“4/3 产品海报”或“氛围海报”时：@ 的产品图是要做海报的产品；输入框里上传的图作为附图（产品细节实拍或参考图，由构思逐张判断）；剩下的文字是补充要求
+  // 只 @ 了产品图、没附图时也直接用那张产品图出海报，不再弹“选哪张产品图”
   const runQuickAction = (action: AgentActionOption) => {
-    if ((action.actionId === 'template_poster' || action.actionId === 'fabric_poster') && readyImageUrls.length > 0 && !attachmentsUploading) {
-      const trimmed = text.trim();
-      const active = mentions.filter(m => trimmed.includes(`@${m.title}`));
-      const product = active.find(m => /^产品(主)?图/.test(m.title));
+    const isPoster = action.actionId === 'template_poster' || action.actionId === 'fabric_poster';
+    const trimmed = text.trim();
+    const active = mentions.filter(m => trimmed.includes(`@${m.title}`));
+    const product = active.find(m => /^产品(主)?图/.test(m.title));
+    if (isPoster && !attachmentsUploading && (readyImageUrls.length > 0 || product)) {
       let hint = trimmed;
       for (const m of active) hint = hint.split(`@${m.title}`).join(' ');
       hint = hint.replace(/\s+/g, ' ').trim();
@@ -234,7 +236,7 @@ export const AgentComposer: React.FC<AgentComposerProps> = ({
         ...action,
         params: {
           ...(action.params || {}),
-          attachmentUrls: readyImageUrls.slice(0, 4),
+          ...(readyImageUrls.length > 0 ? { attachmentUrls: readyImageUrls.slice(0, 4) } : {}),
           ...(product ? { nodeId: product.id } : {}),
           ...(hint ? { hint: hint.slice(0, 1500) } : {})
         }

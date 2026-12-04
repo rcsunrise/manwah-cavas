@@ -24,6 +24,9 @@ import { buildCanvasSummary, collectVideoNodeRefs, extractAgentActions, stripAge
 import { advanceTaskTiming, startTaskTiming } from '../utils/taskTiming';
 
 // 对话中“下一步可做”的建议动作：DNA 提取完成后 / 企划生成完成后
+// 欢迎语下的按钮：不用找输入框的 + 号，点它就能上传产品图
+const WELCOME_SUGGESTIONS: AgentSuggestion[] = [{ label: '上传产品图', actionId: 'upload_product' }];
+
 const DNA_NEXT_STEPS: AgentSuggestion[] = [
   { label: '4/3 产品海报', actionId: 'template_poster' },
   { label: '氛围海报', actionId: 'fabric_poster' },
@@ -62,8 +65,9 @@ function makeWelcomeMessage(): AgentMessage {
   return {
     id: `msg-${Date.now()}-welcome`,
     sender: 'agent',
-    text: '新会话已开启！我是家具视觉生产工作流智能体 Agent G。有什么关于场景企划、DNA 或排版契约的问题可以随时问我。',
-    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    text: '新会话已开启！我是家具视觉生产工作流智能体 Agent G。点下面「上传产品图」或直接发图给我，我会提取造型、色彩、材质与结构 DNA，之后就能做海报和视频；有问题也可以随时问我。',
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    suggestions: WELCOME_SUGGESTIONS
   };
 }
 
@@ -471,8 +475,9 @@ export function useCreativeCanvasWorkspace(
     {
       id: 'msg-1',
       sender: 'agent',
-      text: '你好！我是家具视觉生产工作流智能体 Agent G。请上传产品主角图，我将自动提取造型、色彩、材质与结构 DNA 并同步至左侧画布。',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      text: '你好！我是家具视觉生产工作流智能体 Agent G。点下面「上传产品图」或直接发图给我，我会自动提取造型、色彩、材质与结构 DNA 并同步到画布。',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      suggestions: WELCOME_SUGGESTIONS
     }
   ]);
 
@@ -6885,8 +6890,9 @@ export function useCreativeCanvasWorkspace(
     const defaultWelcomeMessage: AgentMessage = {
       id: `msg-${Date.now()}-welcome`,
       sender: 'agent',
-      text: '你好！我是视觉企划智能体。请上传产品主角图，我将自动提取造型、色彩、材质与结构 DNA 并同步至左侧画布。',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      text: '你好！我是视觉企划智能体。点下面「上传产品图」或直接发图给我，我会自动提取造型、色彩、材质与结构 DNA 并同步到画布。',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      suggestions: WELCOME_SUGGESTIONS
     };
     setMessages([defaultWelcomeMessage]);
 
