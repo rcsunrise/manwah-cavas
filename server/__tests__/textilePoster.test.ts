@@ -10,6 +10,7 @@ import {
   moodCollage,
   mosaic,
   swatchSlotsFor,
+  swatchGrid,
   TEXTILE_LAYOUT_IDS,
   TEXTILE_LAYOUTS,
   textileLayoutOf,
@@ -109,7 +110,35 @@ describe('版式', () => {
     const hex = swatchSlotsFor('hex', 3);
     expect(hex).toHaveLength(3);
     expect(hex[2].x + TEXTILE_LAYOUTS.hex.swatch.size).toBe(1968);
-    expect(swatchSlotsFor('slant', 99)).toHaveLength(6);
+    expect(swatchSlotsFor('slant', 99)).toHaveLength(7);
+  });
+
+  it('色卡 2–7 块（主面料 + 1–6 块副面料）：都在画布内、互不重叠，6 块以内位置不变', () => {
+    for (const id of TEXTILE_LAYOUT_IDS) {
+      const L = TEXTILE_LAYOUTS[id];
+      for (let n = 2; n <= 7; n++) {
+        const g = swatchGrid(id, n);
+        expect(g.slots).toHaveLength(n);
+        for (const s of g.slots) {
+          expect(s.x).toBeGreaterThanOrEqual(0);
+          expect(s.y).toBeGreaterThanOrEqual(0);
+          expect(s.x + g.size).toBeLessThanOrEqual(2000);
+          expect(s.y + g.size).toBeLessThanOrEqual(1414);
+        }
+        for (let i = 0; i < n; i++)
+          for (let j = i + 1; j < n; j++) {
+            const a = g.slots[i], b = g.slots[j];
+            expect(Math.abs(a.x - b.x) >= g.size || Math.abs(a.y - b.y) >= g.size).toBe(true);
+          }
+        if (n <= 6 && id !== 'hex') expect(g.slots).toEqual(L.swatch.slots.slice(0, n));
+        if (id === 'circle') {
+          // 圆形色卡不压左侧大圆面料
+          const c = L.hero.circle!;
+          for (const s of g.slots) expect(Math.hypot(s.x + g.size / 2 - c.cx, s.y + g.size / 2 - c.cy)).toBeGreaterThan(c.r + g.size / 2);
+        }
+      }
+    }
+    expect(swatchGrid('slant', 7).size).toBeGreaterThan(130);
   });
 
   it('氛围图拼块都落在框内、互不重叠', () => {

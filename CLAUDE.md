@@ -29,6 +29,7 @@
 - 氛围拼贴（moodCollage）：compose 前用视觉模型定位每张图里的人物，有人物的做底图、裁切保住人物、小图避开人物；避不开就改成并排拼贴。大图/色卡按纹理尺度取图（textureFill），颗粒与参考图一致。
 - 脚本里直接调这些服务要 `npx tsx --env-file=.env`，否则视觉模型没凭据会静默回退。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTextilePoster / handleEditTextilePoster（动作 textile_poster / textile_edit）；素材卡“设为主色 · 面料海报”按钮；配色挑选 src/utils/textilePalette.ts。节点 id `template-poster-c-*`，templatePoster.template === 'C'，已存面料原图 URL，改版式/文字/底色只重新排版。
+- 副面料：素材面板/全部大图里点“+ 副面料”勾 1–6 块（LocalAssetBridgePanel），再点某张“设为主色”→ textileSwatches=勾选的路径、textileSwatchCount=1+n；不勾就自动配色。色卡最多 7 块（TEXTILE_MAX_SWATCHES / TEXTILE_MAX_SECONDARY），6 块以内用版式固定槽位，7 块由 swatchGrid 缩小重排。
 - 对话里含“面料/色卡/配色/模板海报”的“做一张……海报”不再被 isPosterLayoutIntent 拦截。
 
 ## 本地素材文件夹（本机调试兜底）

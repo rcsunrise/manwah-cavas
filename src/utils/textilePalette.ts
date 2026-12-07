@@ -3,6 +3,9 @@
 
 export type Lab = [number, number, number];
 
+/** 副面料（配色色卡，不含主面料）最多几块；色卡总数 = 1 + 副面料数，与 server TEXTILE_MAX_SWATCHES 一致 */
+export const TEXTILE_MAX_SECONDARY = 6;
+
 export function hexToRgb(hex: string): [number, number, number] {
   const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
   if (!m) return [128, 128, 128];

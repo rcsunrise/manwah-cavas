@@ -16,7 +16,8 @@ export type TextileLayoutId = 'slant' | 'hex' | 'circle';
 export const TEXTILE_LAYOUT_IDS: TextileLayoutId[] = ['slant', 'hex', 'circle'];
 /** 氛围图用规整格子拼块的版式（竖框） */
 const usesMosaic = (l: TextileLayoutId) => l === 'hex';
-export const TEXTILE_MAX_SWATCHES = 6;
+/** 色卡最多几块（主面料 + 最多 6 块副面料），与前端 TEXTILE_MAX_SECONDARY 一致 */
+export const TEXTILE_MAX_SWATCHES = 7;
 
 export interface Rect {
   x: number;
@@ -1258,12 +1259,13 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
     { buf: input.main, a: mainA, isMain: true },
     ...otherA.map(o => ({ buf: o.buf, a: o.a, isMain: false }))
   ].sort((x, y) => luminanceOf(y.a.color) - luminanceOf(x.a.color));
-  const slots = swatchSlotsFor(input.layout, swatchSrc.length);
-  const size = L.swatch.size * S;
+  const grid = swatchGrid(input.layout, swatchSrc.length);
+  const slots = grid.slots;
+  const size = grid.size * S;
   const border = 6 * S;
   const radius = L.swatch.shape === 'circle' ? size / 2 : 30 * S;
   for (let i = 0; i < swatchSrc.length && i < slots.length; i++) {
-    const tile = await textureFill(swatchSrc[i].buf, swatchSrc[i].a, size - border * 2, size - border * 2, 0.25 * (L.swatch.size / 198));
+    const tile = await textureFill(swatchSrc[i].buf, swatchSrc[i].a, size - border * 2, size - border * 2, 0.25 * (grid.size / 198));
     const px = slots[i].x * S;
     const py = slots[i].y * S;
     const pad = 16 * S;
@@ -1325,12 +1327,42 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   };
 }
 
-/** 色卡槽位：圆形版式先填第一排；一排式版式靠右对齐 */
-export function swatchSlotsFor(layout: TextileLayoutId, count: number): Array<{ x: number; y: number }> {
+/**
+ * 色卡排布：6 块以内沿用版式里的固定槽位；7 块（主面料 + 6 块副面料）时缩小一点重新排，仍在原来的色卡区域内。
+ *   slant：左下 2 排，上 4 下 3；hex：右下一排；circle：下排 4 块、上排 3 块靠右（避开左侧大圆）
+ */
+export function swatchGrid(layout: TextileLayoutId, count: number): { size: number; slots: Array<{ x: number; y: number }> } {
   const L = TEXTILE_LAYOUTS[layout];
-  const n = Math.max(0, Math.min(count, L.swatch.slots.length));
-  if (layout === 'hex') return rowRight(n, L.swatch.size, 45, 1968, 1185);
-  return L.swatch.slots.slice(0, n);
+  const n = Math.max(0, Math.min(count, TEXTILE_MAX_SWATCHES));
+  if (layout === 'hex') {
+    const size = n > 6 ? 160 : L.swatch.size;
+    return { size, slots: rowRight(n, size, n > 6 ? 40 : 45, 1968, 1185 + (L.swatch.size - size)) };
+  }
+  if (n <= L.swatch.slots.length) return { size: L.swatch.size, slots: L.swatch.slots.slice(0, n) };
+  const gap = 25;
+  if (layout === 'slant') {
+    // 原 2×3 区域：x 80–743，y 935–1360
+    const size = Math.floor((663 - gap * 3) / 4);
+    const top = 935 + Math.round((425 - (size * 2 + gap)) / 2);
+    const row = (k: number, y: number) => Array.from({ length: k }, (_, i) => ({ x: 80 + i * (size + gap), y }));
+    return { size, slots: [...row(4, top), ...row(n - 4, top + size + gap)] };
+  }
+  // circle：下排从 x=1030 到 1975 放 4 块，上排其余右对齐
+  const size = Math.floor((945 - gap * 3) / 4);
+  const right = 1975;
+  const topRow = n - 4;
+  return {
+    size,
+    slots: [
+      ...Array.from({ length: topRow }, (_, i) => ({ x: right - size - (topRow - 1 - i) * (size + gap), y: 905 })),
+      ...Array.from({ length: 4 }, (_, i) => ({ x: 1030 + i * (size + gap), y: 1145 }))
+    ]
+  };
+}
+
+/** 色卡槽位（兼容旧调用）：见 swatchGrid */
+export function swatchSlotsFor(layout: TextileLayoutId, count: number): Array<{ x: number; y: number }> {
+  return swatchGrid(layout, count).slots;
 }
 
 /** sharp 的叠加层不能有负偏移；本版式里的叠加层都在画布内，这里只做兜底 */

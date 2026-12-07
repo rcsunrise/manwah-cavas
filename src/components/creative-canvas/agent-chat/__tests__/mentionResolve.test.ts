@@ -25,7 +25,7 @@ describe('模板海报原版也能被 @ 和认出', () => {
     expect(resolveTypedMentions('没有引用', nodes)).toEqual([]);
   });
   it('引用的早先海报也列进画布摘要，并带 nodeId', () => {
-    const nodes = [posterA('old', '极境'), ...['b', 'c', 'd', 'e', 'f'].map(k => posterA(k, `名${k}`))];
+    const nodes = [posterA('old', '极境'), ...['b', 'c', 'd', 'e', 'f', 'g'].map(k => posterA(k, `名${k}`))];
     const summary = buildCanvasSummary({ nodes, planSettings: {}, mentionedNodeIds: ['old'] });
     expect(summary).toContain('old【用户引用】（主标题「极境」');
     expect(summary).toContain('4/3 产品海报 · 极境（nodeId old）');

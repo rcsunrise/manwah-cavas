@@ -25,17 +25,20 @@ import {
 import { localAssetService } from '../../services/localAssetService';
 import { LocalAssetItem, LocalAssetSearchCardData } from '../../types/creativeCanvas';
 import { supabase } from '../../lib/supabase';
+import { TEXTILE_MAX_SECONDARY } from '../../utils/textilePalette';
 
 interface LocalAssetBridgePanelProps {
   onImportAsMainImage: (file: File) => void;
   onAddAsStyleRef?: (imageUrl: string) => void;
   onImportAsRefDoc?: (docName: string, textContent: string) => void;
   onTriggerSearchInChat?: (keyword: string) => void;
-  /** 把这张面料照片设为主面料，生成面料色卡海报（其余配色自动从同一文件夹挑） */
-  onMakeTextilePoster?: (asset: LocalAssetItem) => void;
+  /** 把这张面料照片设为主面料，生成面料色卡海报；secondaries 是用户勾选的副面料（1–6 块），不选则从同一文件夹自动配色 */
+  onMakeTextilePoster?: (asset: LocalAssetItem, secondaries: LocalAssetItem[]) => void;
 }
 
 const SERVER_PATH_KEY = 'manwah_local_folder_path';
+/** 副面料最多几块（色卡 = 主面料 + 副面料） */
+const MAX_SECONDARY = TEXTILE_MAX_SECONDARY;
 
 export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
   onImportAsMainImage,
@@ -64,6 +67,55 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
   const [showAll, setShowAll] = useState(false);
   const [allKeyword, setAllKeyword] = useState('');
   const [zoomIdx, setZoomIdx] = useState<number | null>(null);
+  // 面料色卡海报的副面料：勾选 1–6 块，再点某一张「设为主色」生成；不选就自动配色
+  const [secondary, setSecondary] = useState<LocalAssetItem[]>([]);
+  const [secondaryNote, setSecondaryNote] = useState<string | null>(null);
+  const isSecondary = (a: LocalAssetItem) => secondary.some(s => s.id === a.id);
+  const toggleSecondary = (a: LocalAssetItem) => {
+    setSecondaryNote(null);
+    setSecondary(prev => {
+      if (prev.some(s => s.id === a.id)) return prev.filter(s => s.id !== a.id);
+      if (prev.length >= MAX_SECONDARY) {
+        setSecondaryNote(`副面料最多 ${MAX_SECONDARY} 块，先去掉一块再选`);
+        return prev;
+      }
+      return [...prev, a];
+    });
+  };
+  const makeTextilePoster = (a: LocalAssetItem) => onMakeTextilePoster?.(a, secondary.filter(s => s.id !== a.id));
+  const secondaryToggle = (a: LocalAssetItem, cls: string) => (
+    <button
+      type="button"
+      onClick={e => {
+        e.stopPropagation();
+        toggleSecondary(a);
+      }}
+      className={`${cls} rounded font-bold transition-colors whitespace-nowrap ${isSecondary(a) ? 'bg-[#B28C5A] text-white hover:bg-[#9E7A4A]' : 'bg-white border border-[#B28C5A] text-[#8C6F43] hover:bg-[#F2EDE4]'}`}
+      title={isSecondary(a) ? '取消这块副面料' : `加为副面料（最多 ${MAX_SECONDARY} 块），色卡按选的数量排`}
+    >
+      {isSecondary(a) ? `✓ 副面料 ${secondary.findIndex(s => s.id === a.id) + 1}` : '+ 副面料'}
+    </button>
+  );
+  const secondaryBar = (dark?: boolean) =>
+    secondary.length || secondaryNote ? (
+      <div className={`flex items-center gap-2 flex-wrap rounded-xl px-2.5 py-1.5 text-[10px] ${dark ? 'bg-white/10 text-white' : 'bg-[#F7F2EA] border border-[#E5E0D8] text-stone-600'}`}>
+        {secondary.length > 0 && <span className="font-bold shrink-0">副面料 {secondary.length}/{MAX_SECONDARY}</span>}
+        {secondary.map(a => (
+          <span key={a.id} className="relative shrink-0" title={a.name}>
+            {a.previewUrl ? <img src={a.previewUrl} alt={a.name} className="w-7 h-7 rounded object-cover border border-white" /> : <span className="px-1">{a.name}</span>}
+            <button type="button" onClick={() => toggleSecondary(a)} className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-stone-700 text-white flex items-center justify-center" title="去掉">
+              <X className="w-2.5 h-2.5" />
+            </button>
+          </span>
+        ))}
+        {secondary.length > 0 && (
+          <button type="button" onClick={() => setSecondary([])} className={`shrink-0 underline ${dark ? 'text-white/80' : 'text-stone-500'}`}>
+            清空
+          </button>
+        )}
+        <span className={dark ? 'text-white/70' : 'text-stone-400'}>{secondaryNote || '再点一张「设为主色」生成，色卡 = 主面料 + 这些副面料；不选则自动配色'}</span>
+      </div>
+    ) : null;
 
   // 本机调试兜底：浏览器授权不可用时，让本地服务按路径直接读文件夹（云端部署没有这个入口）
   const [serverAvailable, setServerAvailable] = useState(false);
@@ -571,6 +623,7 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
                 </button>
               </div>
 
+              {onMakeTextilePoster && secondaryBar()}
               <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto custom-scrollbar pr-0.5">
                 {searchResult.assets.map(asset => (
                   <div
@@ -640,14 +693,17 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
                       ) : null}
                     </div>
                     {asset.type === 'image' && onMakeTextilePoster && (
-                      <button
-                        type="button"
-                        onClick={() => onMakeTextilePoster(asset)}
-                        className="w-full py-1 bg-stone-800 hover:bg-stone-900 text-white rounded text-[9px] font-bold transition-colors whitespace-nowrap"
-                        title="以这块面料为主色，自动配色，生成面料色卡海报（三种版式可在对话里切换）"
-                      >
-                        设为主色 · 面料色卡海报
-                      </button>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => makeTextilePoster(asset)}
+                          className="flex-1 min-w-0 py-1 bg-stone-800 hover:bg-stone-900 text-white rounded text-[9px] font-bold transition-colors whitespace-nowrap overflow-hidden text-ellipsis"
+                          title="以这块面料为主色生成面料色卡海报：勾了副面料就用勾的，没勾就自动配色（三种版式可在对话里切换）"
+                        >
+                          设为主色 · 色卡海报
+                        </button>
+                        {secondaryToggle(asset, 'px-1.5 py-1 text-[9px]')}
+                      </div>
                     )}
                   </div>
                 ))}
@@ -684,7 +740,8 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
                 const list = localAssetService.searchAssets(allKeyword, 'image', 100000).assets;
                 return (
                   <>
-                    <p className="px-5 py-2 text-[11px] text-stone-500">共 {list.length} 张图片 · 点缩略图放大预览（←→ 切换，Esc 关闭），挑好后点「设为主色 · 面料色卡海报」</p>
+                    <p className="px-5 py-2 text-[11px] text-stone-500">共 {list.length} 张图片 · 点缩略图放大预览（←→ 切换，Esc 关闭），挑好后点「设为主色 · 面料色卡海报」；想自己定配色，先给 1–{MAX_SECONDARY} 块点「+ 副面料」</p>
+                    {onMakeTextilePoster && <div className="px-5 pb-2">{secondaryBar()}</div>}
                     <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pb-5 grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 content-start">
                       {list.map(asset => (
                         <div key={asset.id} className="bg-white rounded-xl border border-[#E5E0D8] hover:border-[#B28C5A] p-2 space-y-1.5">
@@ -698,16 +755,19 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
                           </button>
                           <p className="text-[11px] font-bold text-[#2C2A29] truncate" title={asset.path}>{asset.name}</p>
                           {onMakeTextilePoster && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowAll(false);
-                                onMakeTextilePoster(asset);
-                              }}
-                              className="w-full py-1 bg-stone-800 hover:bg-stone-900 text-white rounded text-[10px] font-bold"
-                            >
-                              设为主色 · 面料色卡海报
-                            </button>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowAll(false);
+                                  makeTextilePoster(asset);
+                                }}
+                                className="flex-1 min-w-0 py-1 bg-stone-800 hover:bg-stone-900 text-white rounded text-[10px] font-bold whitespace-nowrap overflow-hidden text-ellipsis"
+                              >
+                                设为主色 · 色卡海报
+                              </button>
+                              {secondaryToggle(asset, 'px-2 py-1 text-[10px]')}
+                            </div>
                           )}
                         </div>
                       ))}
@@ -736,14 +796,16 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
                             {onMakeTextilePoster && (
                               <button
                                 type="button"
-                                onClick={() => { setZoomIdx(null); setShowAll(false); onMakeTextilePoster(z); }}
+                                onClick={() => { setZoomIdx(null); setShowAll(false); makeTextilePoster(z); }}
                                 className="px-4 py-1 rounded-lg bg-[#B28C5A] hover:bg-[#9E7A4A] font-bold"
                               >
                                 设为主色 · 面料色卡海报
                               </button>
                             )}
+                            {onMakeTextilePoster && secondaryToggle(z, 'px-3 py-1 text-sm')}
                             <button type="button" onClick={() => setZoomIdx(null)} className="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25">关闭</button>
                           </div>
+                          {onMakeTextilePoster && <div onClick={e => e.stopPropagation()}>{secondaryBar(true)}</div>}
                         </div>
                       );
                     })()}

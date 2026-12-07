@@ -3176,9 +3176,15 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 setRefDocName?.(name);
                 setRefDocText?.(text);
               }}
-              onMakeTextilePoster={asset => {
+              onMakeTextilePoster={(asset, secondaries) => {
                 window.dispatchEvent(new CustomEvent('canvas:fabric-main', { detail: { id: asset.id, name: asset.name, previewUrl: asset.previewUrl } }));
-                runAgentAction('textile_poster', { textileMain: asset.path });
+                // 勾了副面料：色卡就是主面料 + 这几块，按选的数量排；没勾就自动配色
+                runAgentAction(
+                  'textile_poster',
+                  secondaries.length
+                    ? { textileMain: asset.path, textileSwatches: secondaries.map(a => a.path), textileSwatchCount: secondaries.length + 1 }
+                    : { textileMain: asset.path }
+                );
               }}
             />}
 

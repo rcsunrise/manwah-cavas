@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { Node, Edge, useNodesState, useEdgesState } from '@xyflow/react';
 import { CreativeProject, ProductVisualDNA, AgentRun, ImageAttachment } from '../types';
 import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX } from '../types/creativeCanvas';
-import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget } from '../utils/textilePalette';
+import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget, TEXTILE_MAX_SECONDARY } from '../utils/textilePalette';
 import { compressImageForUpload } from '../utils/imageCompress';
 import { buildFixedPosterCopy } from '../utils/posterCopy';
 import { locateDetailTextEdits, locateTextEditTarget } from '../utils/posterTextLocate';
@@ -4180,7 +4180,7 @@ export function useCreativeCanvasWorkspace(
     onProgress: (done: number, total: number) => void
   ): Promise<LocalAssetItem[]> => {
     const images = localAssetService.getAssets().filter(a => a.type === 'image' && a.id !== main.id);
-    const others = Math.max(1, Math.min(5, wantCount - 1));
+    const others = Math.max(1, Math.min(TEXTILE_MAX_SECONDARY, wantCount - 1));
     if (params?.textileSwatches?.length) {
       const picked: LocalAssetItem[] = [];
       for (const kw of params.textileSwatches) {
@@ -4194,7 +4194,7 @@ export function useCreativeCanvasWorkspace(
         }
         if (!picked.includes(r.match)) picked.push(r.match);
       }
-      return picked.slice(0, 5);
+      return picked.filter(a => a.id !== main.id).slice(0, TEXTILE_MAX_SECONDARY);
     }
     const dirOf = (a: LocalAssetItem) => (a.path.includes('/') ? a.path.slice(0, a.path.lastIndexOf('/')) : '');
     let pool = images.filter(a => dirOf(a) === dirOf(main));

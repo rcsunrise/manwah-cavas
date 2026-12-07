@@ -151,11 +151,11 @@ function normalizeParams(raw: any): AgentActionParams | undefined {
   if (typeof raw.textileMain === 'string' && raw.textileMain.trim()) params.textileMain = raw.textileMain.trim().slice(0, 120);
   if (typeof raw.textileMainColor === 'string' && raw.textileMainColor.trim()) params.textileMainColor = raw.textileMainColor.trim().slice(0, 12);
   if (Array.isArray(raw.textileSwatches)) {
-    const list = raw.textileSwatches.map((s: any) => String(s || '').trim().slice(0, 120)).filter(Boolean).slice(0, 5);
+    const list = raw.textileSwatches.map((s: any) => String(s || '').trim().slice(0, 120)).filter(Boolean).slice(0, 6);
     if (list.length) params.textileSwatches = list;
   }
   const swatchCount = Number(raw.textileSwatchCount);
-  if (Number.isInteger(swatchCount) && swatchCount >= 2 && swatchCount <= 6) params.textileSwatchCount = swatchCount;
+  if (Number.isInteger(swatchCount) && swatchCount >= 2 && swatchCount <= 7) params.textileSwatchCount = swatchCount;
   if (typeof raw.textileName === 'string' && raw.textileName.trim()) params.textileName = raw.textileName.trim().slice(0, 8);
   if (typeof raw.textileDesc === 'string' && raw.textileDesc.trim()) params.textileDesc = raw.textileDesc.trim().slice(0, 160);
   // 型号空字符串有意义：表示“不显示型号”
@@ -334,9 +334,10 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
     if (params?.textileMoodVariant !== undefined) items.push({ label: '氛围图排布', value: '换一种拼贴组合（只重新排版）' });
     if (params?.textileMoodStyle === 'cutout') items.push({ label: '氛围图风格', value: params.textileCutoutAi ? '人物抠图加白边压在拼贴上：AI 新出 1 张白底全身人物再抠图，约 ￥0.5' : '人物抠图加白边压在拼贴上：从现有氛围图里抠人物，不扣点（背景太杂会抠不出来）' });
     else if (params?.textileMoodStyle === 'collage') items.push({ label: '氛围图风格', value: '恢复普通拼贴' });
-    if (params?.textileMain) items.push({ label: '主面料', value: params.textileMain });
+    const fileOf = (x: string) => x.split(/[\\/]/).pop() || x;
+    if (params?.textileMain) items.push({ label: '主面料', value: fileOf(params.textileMain) });
     else if (params?.textileMainColor) items.push({ label: '主面料', value: `文件夹里最接近「${params.textileMainColor}」的一款` });
-    if (params?.textileSwatches?.length) items.push({ label: '配色面料', value: params.textileSwatches.join('、') });
+    if (params?.textileSwatches?.length) items.push({ label: `副面料（${params.textileSwatches.length} 块）`, value: params.textileSwatches.map(fileOf).join('、') });
     else if (!edit) items.push({ label: '配色面料', value: '按主色从同一文件夹自动挑选（颜色拉开、彼此协调）' });
     if (params?.textileSwatchCount) items.push({ label: '色卡数量', value: `${params.textileSwatchCount} 块（含主面料）` });
     if (params?.textileName) items.push({ label: '面料名', value: params.textileName });
