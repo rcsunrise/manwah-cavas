@@ -240,7 +240,10 @@ export interface AgentActionParams {
 export interface ProductPosterCopy {
   title?: string;
   body?: string;
-  details?: Array<{ title?: string; desc?: string } | null>;
+  details?: Array<{ title?: string; desc?: string; aiHints?: string; aiTitle?: string } | null>;
+  /** AI 反推用过的特点（标题框里原来写的），和反推出的标题：标题没改过再点反推时仍按这些特点写 */
+  aiHints?: string;
+  aiTitle?: string;
 }
 
 export interface AgentActionOption {
@@ -333,6 +336,8 @@ export interface ProductImageNodeData extends Record<string, unknown> {
   /** 上传素材时录入的海报文案：主图标题 / 正文，细节格标题 / 正文（下标与 detailImages 的格子一致）。空着的由 AI 写 */
   posterCopy?: ProductPosterCopy;
   onPosterCopyChange?: (patch: Partial<ProductPosterCopy>) => void;
+  /** 按标题框里写的特点 + 产品图（细节格用实拍）反推海报文案；失败返回错误信息 */
+  onPosterCopyFromImage?: (target: { kind: 'main' } | { kind: 'detail'; index: number }) => Promise<string | null>;
   /** 4/3 产品海报的茶几配套系列：选了就从该系列的真实茶几素材里按款式匹配一款，不选（空）就由 AI 随机画 */
   coffeeTableSeries?: CoffeeTableSeries | '';
   onCoffeeTableSeriesChange?: (series: CoffeeTableSeries | '') => void;

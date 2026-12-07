@@ -21,6 +21,7 @@ import {
 import { buildFabricPillowPrompt, FABRIC_SOFA_PROMPT, generateFabricConcept, sanitizeFabricConcept } from '../services/posterTemplate/fabricConcept';
 import { generateTextileConcept, sanitizeTextileConcept } from '../services/posterTemplate/textileConcept';
 import { composeTextilePoster, deriveBackground, resolveTextileLayout, TEXTILE_MAX_SWATCHES, textileLayoutOf, textileMoodAspectFor } from '../services/posterTemplate/textilePoster';
+import { copyFromImage } from '../services/posterTemplate/copyFromImage';
 import {
   centerSquare,
   composeFabricPoster,
@@ -113,6 +114,28 @@ function sendError(res: Response, err: any, fallback: string) {
   console.warn(`[PosterTemplateRoutes] ${fallback}:`, err?.message || err);
   res.status(status).json({ success: false, error: { message: err?.message || fallback } });
 }
+
+/**
+ * 海报文案反推：产品节点标题框里写的特点 + 产品图（或细节实拍）→ 标题 / 正文。只调文本模型，不出图。
+ * kind=main 返回 {name, subtitle, inspiration}；kind=detail 返回 {title, desc}。
+ */
+router.post('/copy-from-image', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { image, hints, kind, hasDetailPhoto, detailCount } = req.body || {};
+    const buf = await loadImage(image, kind === 'detail' && hasDetailPhoto ? '细节图' : '产品图');
+    const r = await copyFromImage({
+      kind: kind === 'detail' ? 'detail' : 'main',
+      image: buf,
+      hints: typeof hints === 'string' ? hints : '',
+      hasDetailPhoto: Boolean(hasDetailPhoto),
+      detailCount: Number(detailCount) || 3,
+      userId: userIdOf(req)
+    });
+    res.json({ success: true, ...r });
+  } catch (err: any) {
+    sendError(res, err, '文案反推失败');
+  }
+});
 
 router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
   try {

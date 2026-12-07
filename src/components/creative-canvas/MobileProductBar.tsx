@@ -44,6 +44,9 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
   const pickSlotRef = useRef(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
+  // AI 反推文案：正在反推哪一格（main / d0…）、出错信息
+  const [aiBusy, setAiBusy] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<{ key: string; msg: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   // 选图后压缩 + 上传要好几秒，节点出来之前先显示一个“上传中”占位
@@ -140,6 +143,26 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
     list[i] = { ...(list[i] || {}), [key]: value };
     d?.onPosterCopyChange?.({ details: list });
   };
+  const runAiCopy = async (key: string, target: { kind: 'main' } | { kind: 'detail'; index: number }) => {
+    if (aiBusy || !d?.onPosterCopyFromImage) return;
+    setAiBusy(key);
+    setAiError(null);
+    const err = await d.onPosterCopyFromImage(target);
+    setAiBusy(null);
+    if (err) setAiError({ key, msg: err });
+  };
+  const aiButton = (key: string, target: { kind: 'main' } | { kind: 'detail'; index: number }, compact: boolean) => (
+    <button
+      type="button"
+      disabled={Boolean(aiBusy)}
+      onClick={() => runAiCopy(key, target)}
+      className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-bold text-[#8C6F43] bg-[#F9F5EF] disabled:opacity-60"
+    >
+      {aiBusy === key ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+      {!compact && (aiBusy === key ? '反推中' : 'AI 反推')}
+    </button>
+  );
+  const aiOn = Boolean(d?.onPosterCopyFromImage);
   const field =
     'w-full rounded-lg border border-[#E5E0D8] bg-white px-2.5 py-2 text-[16px] text-[#2C2A29] placeholder:text-stone-300 focus:outline-none focus:border-[#B28C5A] resize-none';
   const smallField =
@@ -303,13 +326,20 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
               {d.onPosterCopyChange && copyOpen && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-bold text-[#2C2A29]">海报文案 <span className="font-normal text-stone-400">选填，空着由 AI 写</span></p>
-                  <input
-                    className={field}
-                    value={copy.title || ''}
-                    maxLength={POSTER_COPY_LIMITS.title}
-                    placeholder={`标题（≤${POSTER_COPY_LIMITS.title} 字，如“曜境”）`}
-                    onChange={e => d.onPosterCopyChange?.({ title: e.target.value })}
-                  />
+                  <div className="relative">
+                    <input
+                      className={`${field} ${aiOn ? 'pr-20' : ''}`}
+                      value={copy.title || ''}
+                      maxLength={aiOn ? 40 : POSTER_COPY_LIMITS.title}
+                      placeholder={aiOn ? `标题（≤${POSTER_COPY_LIMITS.title} 字）或写特点再反推` : `标题（≤${POSTER_COPY_LIMITS.title} 字，如“曜境”）`}
+                      onChange={e => d.onPosterCopyChange?.({ title: e.target.value })}
+                    />
+                    {aiOn && aiButton('main', { kind: 'main' }, false)}
+                  </div>
+                  {Array.from((copy.title || '').trim()).length > POSTER_COPY_LIMITS.title && (
+                    <p className="text-[11px] text-amber-600">标题超过 {POSTER_COPY_LIMITS.title} 字：点「AI 反推」按这些特点写文案；不反推只用前 {POSTER_COPY_LIMITS.title} 个字</p>
+                  )}
+                  {aiError?.key === 'main' && <p className="text-[11px] text-red-500">{aiError.msg}</p>}
                   <textarea
                     className={field}
                     rows={2}
@@ -412,13 +442,17 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
                         </div>
                         {copyOpen && d.onPosterCopyChange && (
                           <>
-                            <input
-                              className={smallField}
-                              value={copy.details?.[i]?.title || ''}
-                              maxLength={POSTER_COPY_LIMITS.detailTitle}
-                              placeholder="标题"
-                              onChange={e => setDetailCopy(i, 'title', e.target.value)}
-                            />
+                            <div className="relative">
+                              <input
+                                className={`${smallField} ${aiOn ? 'pr-7' : ''}`}
+                                value={copy.details?.[i]?.title || ''}
+                                maxLength={aiOn ? 30 : POSTER_COPY_LIMITS.detailTitle}
+                                placeholder={aiOn ? '标题或特点' : '标题'}
+                                onChange={e => setDetailCopy(i, 'title', e.target.value)}
+                              />
+                              {aiOn && aiButton(`d${i}`, { kind: 'detail', index: i }, true)}
+                            </div>
+                            {aiError?.key === `d${i}` && <p className="text-[10px] text-red-500 leading-tight">{aiError.msg}</p>}
                             <textarea
                               className={smallField}
                               rows={2}

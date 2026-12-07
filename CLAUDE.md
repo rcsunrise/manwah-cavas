@@ -14,6 +14,7 @@
 - 场景方向库 sceneDirections.ts：按产品轮换未用过的方向；namesCollide 防撞名（同字集合算撞）。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTemplatePoster / handleAddProductNode；按产品节点加锁，多产品可并发。只有主产品节点（img-node-1 / product-image-node-1）带 DNA 和企划，其他产品以图片为准。
 - 对话框附件“加为新产品”，一次最多 4 张。
+- 文案 AI 反推：产品节点“填写文案”的标题框写特点 → 点「AI 反推」（细节格是 ✦），POST /api/poster-templates/copy-from-image（copyFromImage.ts，模型同智能体默认 gpt-6-astra，失败换 sol；不出图不扣点）。主文案 → 标题 + 正文（副标题\n灵感），细节格有实拍看实拍，否则看产品图。特点存在 aiHints，标题仍等于上次 aiTitle 时再点会沿用原特点重写。
 
 ## 单椅双场景功能海报（模板 D，server/services/posterTemplate/singleChairPoster.ts，路由 /api/poster-templates/template-d/*）
 - 触发：仍走 4/3 产品海报（/concept）。单椅 + 附图里有同款另一状态的整图（功能位打开 / 人物使用）时，构思输出 layout='dual'、secondProduct=附图序号；applyDualLayout 校验不成立就退回模板 A。

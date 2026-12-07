@@ -53,6 +53,34 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
   };
   const copyInput =
     'nodrag nowheel w-full rounded-md border border-[#E5E0D8] bg-white px-1.5 py-1 text-[10px] text-[#2C2A29] placeholder:text-stone-300 focus:outline-none focus:border-[#B28C5A] resize-none';
+  // AI 反推：标题框里写特点（可以超过字数），点按钮按特点 + 产品图 / 细节实拍写出标题和正文
+  const aiAvailable = Boolean(nodeData?.onPosterCopyFromImage);
+  const [aiBusy, setAiBusy] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<{ key: string; msg: string } | null>(null);
+  const runAiCopy = async (key: string, target: { kind: 'main' } | { kind: 'detail'; index: number }) => {
+    if (aiBusy || !nodeData.onPosterCopyFromImage) return;
+    setAiBusy(key);
+    setAiError(null);
+    const err = await nodeData.onPosterCopyFromImage(target);
+    setAiBusy(null);
+    if (err) setAiError({ key, msg: err });
+  };
+  const aiButton = (key: string, target: { kind: 'main' } | { kind: 'detail'; index: number }, compact: boolean) => (
+    <button
+      type="button"
+      disabled={Boolean(aiBusy)}
+      title="AI 反推：在标题框里写几个特点（如“电动 按摩 加热”），按这些特点和图片写出标题和正文；空着就只看图写。不出图、不扣点"
+      onClick={e => {
+        e.stopPropagation();
+        runAiCopy(key, target);
+      }}
+      className={`nodrag absolute right-0.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-bold text-[#8C6F43] bg-[#F9F5EF] hover:bg-[#F2EDE4] disabled:opacity-60 disabled:cursor-wait`}
+    >
+      {aiBusy === key ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Sparkles className="w-2.5 h-2.5" />}
+      {!compact && (aiBusy === key ? '反推中' : 'AI 反推')}
+    </button>
+  );
+  const charLen = (v?: string) => Array.from(String(v || '').trim()).length;
   const [isHovered, setIsHovered] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -364,13 +392,20 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
             <div className="text-[10px] font-bold text-[#2C2A29]">
               海报文案 <span className="font-normal text-stone-400">选填，空着由 AI 写</span>
             </div>
-            <input
-              className={copyInput}
-              value={posterCopy.title || ''}
-              maxLength={POSTER_COPY_LIMITS.title}
-              placeholder={`标题（≤${POSTER_COPY_LIMITS.title} 字，如“曜境”）`}
-              onChange={e => nodeData.onPosterCopyChange?.({ title: e.target.value })}
-            />
+            <div className="relative">
+              <input
+                className={`${copyInput} ${aiAvailable ? 'pr-14' : ''} ${charLen(posterCopy.title) > POSTER_COPY_LIMITS.title ? 'border-amber-400' : ''}`}
+                value={posterCopy.title || ''}
+                maxLength={aiAvailable ? 40 : POSTER_COPY_LIMITS.title}
+                placeholder={aiAvailable ? `标题（≤${POSTER_COPY_LIMITS.title} 字）或写特点后点 AI 反推` : `标题（≤${POSTER_COPY_LIMITS.title} 字，如“曜境”）`}
+                onChange={e => nodeData.onPosterCopyChange?.({ title: e.target.value })}
+              />
+              {aiAvailable && aiButton('main', { kind: 'main' }, false)}
+            </div>
+            {charLen(posterCopy.title) > POSTER_COPY_LIMITS.title && (
+              <div className="text-[9px] text-amber-600">标题超过 {POSTER_COPY_LIMITS.title} 字：点「AI 反推」按这些特点写标题和正文；不反推会只用前 {POSTER_COPY_LIMITS.title} 个字</div>
+            )}
+            {aiError?.key === 'main' && <div className="text-[9px] text-red-500">{aiError.msg}</div>}
             <textarea
               className={copyInput}
               rows={2}
@@ -501,15 +536,23 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
                 </div>
                 {copyEnabled && (
                   <>
-                    <input
-                      className={copyInput}
-                      value={posterCopy.details?.[i]?.title || ''}
-                      maxLength={POSTER_COPY_LIMITS.detailTitle}
-                      placeholder="标题"
-                      title={`细节 ${i + 1} 标题（≤${POSTER_COPY_LIMITS.detailTitle} 字），空着由 AI 写`}
-                      onClick={e => e.stopPropagation()}
-                      onChange={e => setDetailCopy(i, 'title', e.target.value)}
-                    />
+                    <div className="relative">
+                      <input
+                        className={`${copyInput} ${aiAvailable ? 'pr-5' : ''} ${charLen(posterCopy.details?.[i]?.title) > POSTER_COPY_LIMITS.detailTitle ? 'border-amber-400' : ''}`}
+                        value={posterCopy.details?.[i]?.title || ''}
+                        maxLength={aiAvailable ? 30 : POSTER_COPY_LIMITS.detailTitle}
+                        placeholder={aiAvailable ? '标题或特点' : '标题'}
+                        title={
+                          aiAvailable
+                            ? `细节 ${i + 1} 标题（≤${POSTER_COPY_LIMITS.detailTitle} 字）；也可以写这一格的特点，再点右边 ✦ 按实拍反推标题和正文`
+                            : `细节 ${i + 1} 标题（≤${POSTER_COPY_LIMITS.detailTitle} 字），空着由 AI 写`
+                        }
+                        onClick={e => e.stopPropagation()}
+                        onChange={e => setDetailCopy(i, 'title', e.target.value)}
+                      />
+                      {aiAvailable && aiButton(`d${i}`, { kind: 'detail', index: i }, true)}
+                    </div>
+                    {aiError?.key === `d${i}` && <div className="text-[9px] text-red-500 leading-tight">{aiError.msg}</div>}
                     <textarea
                       className={copyInput}
                       rows={2}

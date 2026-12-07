@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { Node, Edge, useNodesState, useEdgesState } from '@xyflow/react';
 import { CreativeProject, ProductVisualDNA, AgentRun, ImageAttachment } from '../types';
-import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX } from '../types/creativeCanvas';
+import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, ProductPosterCopy } from '../types/creativeCanvas';
 import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget, TEXTILE_MAX_SECONDARY, getPanelSecondaries } from '../utils/textilePalette';
 import { newLayoutSeed, pickTextileLayoutStyles, textileLayoutName } from '../utils/textileLayoutStyles';
 import { compressImageForUpload } from '../utils/imageCompress';
@@ -3281,6 +3281,59 @@ export function useCreativeCanvasWorkspace(
       prev.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, posterCopy: { ...((n.data as any)?.posterCopy || {}), ...patch } } } : n))
     );
   };
+  // 海报文案反推：标题框里写的特点 + 产品图（细节格有实拍就用实拍）→ 模型写出标题和正文，填回录入框
+  const handlePosterCopyFromImage = async (nodeId: string, target: { kind: 'main' } | { kind: 'detail'; index: number }): Promise<string | null> => {
+    const node = (nodesRef.current || nodes).find(n => n.id === nodeId);
+    const d: any = node?.data || {};
+    const copy: ProductPosterCopy = d.posterCopy || {};
+    const slots: Array<string | null> = Array.isArray(d.detailImages) ? d.detailImages : [];
+    const detail = target.kind === 'detail' ? copy.details?.[target.index] || {} : null;
+    const photo = target.kind === 'detail' ? slots[target.index] : null;
+    const hasDetailPhoto = typeof photo === 'string' && /^(https?:|data:)/.test(photo);
+    const src = hasDetailPhoto ? photo : d.imageUrl;
+    if (!src) return '还没有产品图';
+    // 标题还是上次反推出来的那个：按上次的特点重写；否则标题框里的字就是这次的特点
+    const curTitle = String((target.kind === 'main' ? copy.title : detail?.title) || '').trim();
+    const lastTitle = target.kind === 'main' ? copy.aiTitle : detail?.aiTitle;
+    const lastHints = target.kind === 'main' ? copy.aiHints : detail?.aiHints;
+    const hints = curTitle && curTitle === lastTitle ? lastHints || '' : curTitle;
+    try {
+      let image = src as string;
+      if (image.startsWith('blob:')) {
+        const blob = await fetch(image).then(r => r.blob());
+        image = await new Promise<string>((ok, bad) => {
+          const fr = new FileReader();
+          fr.onload = () => ok(String(fr.result));
+          fr.onerror = () => bad(new Error('图片读取失败'));
+          fr.readAsDataURL(blob);
+        });
+      }
+      const r = await textilePostJson('/api/poster-templates/copy-from-image', {
+        image,
+        hints,
+        kind: target.kind,
+        hasDetailPhoto,
+        detailCount: Math.max(3, slots.length)
+      });
+      const latest: ProductPosterCopy = ((nodesRef.current || nodes).find(n => n.id === nodeId)?.data as any)?.posterCopy || {};
+      if (target.kind === 'main') {
+        handleSetPosterCopy(nodeId, {
+          title: r.copy.name || latest.title,
+          body: [r.copy.subtitle, r.copy.inspiration].filter(Boolean).join('\n'),
+          aiHints: hints,
+          aiTitle: r.copy.name
+        });
+      } else {
+        const list = [...(latest.details || [])];
+        while (list.length <= target.index) list.push(null);
+        list[target.index] = { ...(list[target.index] || {}), title: r.copy.title, desc: r.copy.desc, aiHints: hints, aiTitle: r.copy.title };
+        handleSetPosterCopy(nodeId, { details: list });
+      }
+      return null;
+    } catch (err: any) {
+      return err?.message || '文案反推失败';
+    }
+  };
   // 产品节点选的茶几配套系列（贵族 / 绅士 / 美居，空 = AI 随机画）：生成 4/3 海报时按它从素材库匹配茶几
   const handleSetCoffeeTableSeries = (nodeId: string, series: string) => {
     hasUserMutationRef.current = true;
@@ -5458,6 +5511,7 @@ export function useCreativeCanvasWorkspace(
     handleRemoveDetailImage,
     handleSetDetailSlots,
     handleSetPosterCopy,
+    handlePosterCopyFromImage,
     handleSetCoffeeTableSeries,
     handleClearProductNode,
     handleApproveSceneImage,
@@ -5607,6 +5661,7 @@ export function useCreativeCanvasWorkspace(
           data.onDetailImageRemove = (index: number) => nodeActionsRef.current.handleRemoveDetailImage(node.id, index);
           data.onDetailSlotsChange = (count: number) => nodeActionsRef.current.handleSetDetailSlots(node.id, count);
           data.onPosterCopyChange = (patch: Record<string, any>) => nodeActionsRef.current.handleSetPosterCopy(node.id, patch);
+          data.onPosterCopyFromImage = (target: { kind: 'main' } | { kind: 'detail'; index: number }) => nodeActionsRef.current.handlePosterCopyFromImage(node.id, target);
           data.onCoffeeTableSeriesChange = (series: string) => nodeActionsRef.current.handleSetCoffeeTableSeries(node.id, series);
         }
 
