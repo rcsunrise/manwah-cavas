@@ -105,3 +105,15 @@ describe('副面料写进卡片参数', () => {
     expect(back.textileMain).toBe('a/主.jpg');
   });
 });
+
+describe('面板勾选的副面料', () => {
+  it('主面料只给文件名时也能从副面料里去掉；面板勾选可读回', async () => {
+    const { withSecondaries, setPanelSecondaries, getPanelSecondaries } = await import('../textilePalette');
+    const p = withSecondaries({ textileMain: 'DSC_8852.JPG' } as any, ['D:/f/DSC_8852.JPG', 'D:/f/DSC_8836.JPG', 'D:/f/DSC_8841.JPG']);
+    expect(p.textileSwatches).toEqual(['D:/f/DSC_8836.JPG', 'D:/f/DSC_8841.JPG']);
+    setPanelSecondaries(['a', 'b', 'c']);
+    expect(getPanelSecondaries()).toEqual(['a', 'b', 'c']);
+    setPanelSecondaries([]);
+    expect(getPanelSecondaries()).toEqual([]);
+  });
+});

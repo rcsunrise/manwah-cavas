@@ -30,6 +30,7 @@
 - 脚本里直接调这些服务要 `npx tsx --env-file=.env`，否则视觉模型没凭据会静默回退。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTextilePoster / handleEditTextilePoster（动作 textile_poster / textile_edit）；素材卡“设为主色 · 面料海报”按钮；配色挑选 src/utils/textilePalette.ts。节点 id `template-poster-c-*`，templatePoster.template === 'C'，已存面料原图 URL，改版式/文字/底色只重新排版。
 - 副面料：素材面板/全部大图里点“+ 副面料”勾 1–6 块（LocalAssetBridgePanel），再点某张“设为主色”→ textileSwatches=勾选的路径。此时主面料只做右侧大图（不拿同色照片顶替），色卡就是副面料、按选的顺序（compose mainInSwatches=false，存在 templatePoster.mainInSwatches）；不勾就自动配色（主面料 + 5 块，按明度排）。先点“设为主色”再勾也行：勾选通过 textile:secondary-change 同步进待确认卡片（params.textileFromPanel）。自动配色时同色照片要颜色差 ≤8 且纹理强度相当（sameFabricForHero）才顶替大图。
+- 对话里让“再做一张”时智能体看不到面板：面板勾选存在 textilePalette 的 setPanelSecondaries，画布摘要列出已勾的副面料，智能体出 textile_poster 卡片没带 textileSwatches 就按面板勾选补上；待确认卡片随勾选同步。
 - 对话里含“面料/色卡/配色/模板海报”的“做一张……海报”不再被 isPosterLayoutIntent 拦截。
 
 ## 本地素材文件夹（本机调试兜底）

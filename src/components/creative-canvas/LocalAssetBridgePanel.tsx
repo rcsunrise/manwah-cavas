@@ -25,7 +25,7 @@ import {
 import { localAssetService } from '../../services/localAssetService';
 import { LocalAssetItem, LocalAssetSearchCardData } from '../../types/creativeCanvas';
 import { supabase } from '../../lib/supabase';
-import { TEXTILE_MAX_SECONDARY, TEXTILE_SECONDARY_EVENT } from '../../utils/textilePalette';
+import { TEXTILE_MAX_SECONDARY, TEXTILE_SECONDARY_EVENT, setPanelSecondaries } from '../../utils/textilePalette';
 
 interface LocalAssetBridgePanelProps {
   onImportAsMainImage: (file: File) => void;
@@ -73,6 +73,7 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
   // 已经点过“设为主色”、卡片还没确认时，改了勾选要同步进那张卡
   const secondaryTouched = React.useRef(false);
   useEffect(() => {
+    setPanelSecondaries(secondary.map(a => a.path));
     if (!secondaryTouched.current) return;
     window.dispatchEvent(new CustomEvent(TEXTILE_SECONDARY_EVENT, { detail: { paths: secondary.map(a => a.path) } }));
   }, [secondary]);

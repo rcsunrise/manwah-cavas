@@ -44,7 +44,7 @@ import { PosterTypographyOverlay } from './PosterTypographyOverlay';
 import { AgentMessage, GenerationBatch, SceneQueueItem, AgentConversationRecord, AgentActionId, AgentActionOption, AgentActionParams, AgentPlanCard, AgentTaskCard, AgentVideoCard, AgentStitchClip, AgentStitchPicker, LocalAssetItem } from '../../types/creativeCanvas';
 import { VideoGenerationService } from '../../services/videoGenerationService';
 import { describePlanParams, canvasNodeTitle } from '../../utils/agentActionProtocol';
-import { TEXTILE_SECONDARY_EVENT, withSecondaries } from '../../utils/textilePalette';
+import { TEXTILE_SECONDARY_EVENT, getPanelSecondaries, withSecondaries } from '../../utils/textilePalette';
 import { AGENT_COMPOSE_EVENT, AGENT_RUN_ACTION_EVENT, POSTER_KIND_NAME, posterPromptTags, posterRegenOptions } from '../../utils/posterRegen';
 import { AgentMessageCards } from './agent-chat/AgentMessageCards';
 import { AgentMessageActions } from './agent-chat/AgentMessageActions';
@@ -1332,13 +1332,16 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       case 'textile_edit': {
         // 不出图也不扣点（除非要 AI 氛围图），但会读本地文件夹、生成新节点，先出确认卡片让用户看清用哪块面料、什么版式
         const edit = actionId === 'textile_edit';
+        // 对话里让“再做一张”时，智能体看不到素材面板的勾选：面板勾了副面料、智能体又没指定，就按面板的来（2026-12-07 云端 6 块→3 块实测）
+        const panel = getPanelSecondaries();
+        const cardParams = !edit && panel.length && !params?.textileSwatches?.length ? withSecondaries({ ...(params || {}), textileFromPanel: true }, panel) : params || {};
         postAgent(edit ? '确认后开始修改面料色卡海报：' : '确认后开始生成面料色卡海报：', {
           planCard: {
             title: edit ? '修改面料色卡海报' : '生成面料色卡海报',
             actionId,
-            params: params || {},
+            params: cardParams,
             status: 'pending',
-            items: describePlanParams(actionId, params)
+            items: describePlanParams(actionId, cardParams)
           }
         });
         return;
@@ -1474,9 +1477,9 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   useEffect(() => {
     const onSecondary = (e: Event) => {
       const paths: string[] = ((e as CustomEvent).detail?.paths || []).filter((p: any) => typeof p === 'string');
-      const msg = [...messagesRef.current].reverse().find(m => m.planCard?.actionId === 'textile_poster' && m.planCard.status === 'pending' && m.planCard.params?.textileFromPanel);
+      const msg = [...messagesRef.current].reverse().find(m => m.planCard?.actionId === 'textile_poster' && m.planCard.status === 'pending');
       if (!msg?.planCard) return;
-      const params = withSecondaries(msg.planCard.params || {}, paths);
+      const params = withSecondaries({ ...(msg.planCard.params || {}), textileFromPanel: true }, paths);
       onUpdateAgentMessage?.(msg.id, { planCard: { ...msg.planCard, params, items: describePlanParams('textile_poster', params) } });
     };
     window.addEventListener(TEXTILE_SECONDARY_EVENT, onSecondary);

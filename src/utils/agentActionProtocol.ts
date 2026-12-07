@@ -427,7 +427,7 @@ export function buildCanvasSummary(input: {
   mentionedNodeIds?: string[];
   selectedSceneIndex?: number | null;
   /** 已授权的本地素材文件夹（让智能体知道有哪些面料文件可以指定） */
-  localFolder?: { dirName: string; imageCount: number; names: string[] } | null;
+  localFolder?: { dirName: string; imageCount: number; names: string[]; secondaries?: string[] } | null;
   /** 整块画布的全部节点（含别的对话生成的）：只用来列“全画布简表”，让智能体知道画布上都有什么 */
   allNodes?: any[];
   /** 当前对话 id：简表里标出哪些是别的对话生成的 */
@@ -484,6 +484,9 @@ export function buildCanvasSummary(input: {
   if (localFolder && localFolder.imageCount > 0) {
     const more = localFolder.imageCount > localFolder.names.length ? `……共 ${localFolder.imageCount} 张` : '';
     lines.push(`- 已授权本地素材文件夹「${localFolder.dirName}」：${localFolder.imageCount} 张图片，文件名如 ${localFolder.names.join('、')}${more}（可用 textile_poster 以其中一款为主色做面料色卡海报，textileMain 填文件名）`);
+    if (localFolder.secondaries?.length) {
+      lines.push(`- 素材面板里已勾选副面料 ${localFolder.secondaries.length} 块：${localFolder.secondaries.join('、')}（做面料色卡海报时色卡就是这几块、按此顺序，主面料只做大图；系统会自动带上，直接出 textile_poster 卡片，不用再问文件名）`);
+    }
   }
   const textiles = nodes.filter(n => n?.data?.templatePoster?.template === 'C').slice(-4);
   if (textiles.length > 0) {

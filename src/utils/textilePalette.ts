@@ -9,9 +9,21 @@ export const TEXTILE_MAX_SECONDARY = 6;
 /** 素材面板里副面料勾选变化时发出（detail.paths），同步进还没确认的面料海报卡片 */
 export const TEXTILE_SECONDARY_EVENT = 'textile:secondary-change';
 
+// 素材面板当前勾选的副面料（完整路径）。对话里说“再做一张”时智能体看不到面板，出卡片时从这里补上
+let panelSecondaries: string[] = [];
+export function setPanelSecondaries(paths: string[]): void {
+  panelSecondaries = paths.filter(p => typeof p === 'string' && p).slice(0, TEXTILE_MAX_SECONDARY);
+}
+export function getPanelSecondaries(): string[] {
+  return [...panelSecondaries];
+}
+
 /** 把勾选的副面料写进面料海报参数：去掉主面料本身、最多 6 块；没勾就清掉，回到自动配色。色卡就是这几块，主面料只做右侧大图 */
 export function withSecondaries<T extends { textileMain?: string; textileSwatches?: string[]; textileSwatchCount?: number }>(params: T, paths: string[]): T {
-  const list = [...new Set(paths)].filter(p => p && p !== params.textileMain).slice(0, TEXTILE_MAX_SECONDARY);
+  // 智能体给的 textileMain 常是文件名，面板给的是完整路径：按文件名比
+  const base = (x?: string) => String(x || '').split(/[\/]/).pop()!.toLowerCase();
+  const main = base(params.textileMain);
+  const list = [...new Set(paths)].filter(p => p && base(p) !== main).slice(0, TEXTILE_MAX_SECONDARY);
   const { textileSwatches: _s, textileSwatchCount: _c, ...rest } = params;
   return (list.length ? { ...rest, textileSwatches: list } : rest) as T;
 }

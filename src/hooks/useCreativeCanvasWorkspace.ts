@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { Node, Edge, useNodesState, useEdgesState } from '@xyflow/react';
 import { CreativeProject, ProductVisualDNA, AgentRun, ImageAttachment } from '../types';
 import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX } from '../types/creativeCanvas';
-import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget, TEXTILE_MAX_SECONDARY } from '../utils/textilePalette';
+import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget, TEXTILE_MAX_SECONDARY, getPanelSecondaries } from '../utils/textilePalette';
 import { compressImageForUpload } from '../utils/imageCompress';
 import { buildFixedPosterCopy } from '../utils/posterCopy';
 import { locateDetailTextEdits, locateTextEditTarget } from '../utils/posterTextLocate';
@@ -813,7 +813,7 @@ export function useCreativeCanvasWorkspace(
         localFolder: localAssetService.isConnected()
           ? (() => {
               const images = localAssetService.getAssets().filter(a => a.type === 'image');
-              return { dirName: localAssetService.getDirectoryName(), imageCount: images.length, names: images.slice(0, 40).map(a => a.name) };
+              return { dirName: localAssetService.getDirectoryName(), imageCount: images.length, names: images.slice(0, 40).map(a => a.name), secondaries: getPanelSecondaries().map(p => p.split(/[\/]/).pop() || p) };
             })()
           : null
       }),
