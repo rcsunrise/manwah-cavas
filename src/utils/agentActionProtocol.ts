@@ -458,20 +458,23 @@ export function buildCanvasSummary(input: {
 
   // 4/3 产品海报（模板 A）：列出图上的文字，改字时 oldText 才有据可查
   const pointed = new Set(mentionedNodeIds || []);
-  const allProductPosters = nodes.filter(n => n?.data?.templatePoster?.template === 'A');
-  // 最近 4 张 + 用户本条引用的（引用的哪怕是早先的海报也要列出来，不然模型认不出）
-  const productPosters = allProductPosters.filter((n, i) => i >= allProductPosters.length - 4 || pointed.has(n.id));
+  // 从整块画布取（别的对话生成的海报也在画布上，用户会按名字提它）：2026-12-06 云端改「雪酌」细节格时，
+  // 它不在当前对话的最近几张里，模型拿不到 id 和原文，改字落到了别的海报上
+  const allProductPosters = (allNodes?.length ? allNodes : nodes).filter(n => n?.data?.templatePoster?.template === 'A');
+  // 最近 6 张 + 用户本条引用的（引用的哪怕是早先的海报也要列出来，不然模型认不出）
+  const productPosters = allProductPosters.filter((n, i) => i >= allProductPosters.length - 6 || pointed.has(n.id));
   if (productPosters.length > 0) {
     const desc = productPosters.map(n => {
       const c = n.data.templatePoster.concept || {};
       const details = (Array.isArray(c.details) ? c.details : [])
-        .slice(0, 3)
+        .slice(0, 6)
         .map((d: any, k: number) => `第${k + 1}格标题「${d?.title || ''}」描述「${d?.desc || ''}」`)
         .join('、');
       const edited = n.data.textEditedFrom ? '；此图改过字，文字以图上为准' : '';
-      return `${n.id}${pointed.has(n.id) ? '【用户引用】' : ''}（主标题「${c.name || ''}」；副标题「${c.subtitle || ''}」${details ? `；底部从左到右：${details}` : ''}${edited}）`;
+      const title = n.data.title && n.data.title !== c.name ? `「${n.data.title}」` : '';
+      return `${n.id}${title}${pointed.has(n.id) ? '【用户引用】' : ''}（主标题「${c.name || ''}」；副标题「${c.subtitle || ''}」${details ? `；底部从左到右：${details}` : ''}${edited}）`;
     });
-    lines.push(`- 画布上的 4/3 产品海报（改图上文字用 edit_image_text，oldText 取这里的原文；只换底部细节格 / 细节实拍用 template_details，不要整张重做；要拿海报出视频 / 成片用 poster_film）：${desc.join('；')}`);
+    lines.push(`- 画布上的 4/3 产品海报（底部细节格的标题 / 描述一律用 template_details 的 detailTexts 改，nodeId 填这里的 id，不生图不扣点；主标题等其他图上文字才用 edit_image_text，oldText 取这里的原文、nodeId 必填；只换细节实拍也用 template_details，不要整张重做；要拿海报出视频 / 成片用 poster_film；这里没列出的海报按全画布简表里的 nodeId）：${desc.join('；')}`);
   }
 
   if (localFolder && localFolder.imageCount > 0) {

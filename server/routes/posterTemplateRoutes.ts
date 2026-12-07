@@ -4,10 +4,11 @@ import { AuthenticatedRequest } from '../types';
 import { optionalAuthenticateToken } from '../middleware/auth';
 import { VideoSourceImageResolver } from '../services/video/videoSourceImageResolver';
 import { requestGatewayImage } from '../services/spaceImageGenerationService';
-import { buildTemplateAHeroPrompt, generatePosterConcept, sanitizeConcept, sanitizeFixedCopy, UsedPosterConcept, clampDetailCount, MAX_DETAIL_CELLS } from '../services/posterTemplate/posterConcept';
+import { buildSingleChairHeroPrompt, buildTemplateAHeroPrompt, generatePosterConcept, orderDualDetails, sanitizeConcept, sanitizeFixedCopy, UsedPosterConcept, clampDetailCount, MAX_DETAIL_CELLS } from '../services/posterTemplate/posterConcept';
 import { circleCropRect, cropDetail, isArmTarget, locateDetails, matchDetailPhotos, refineDetails } from '../services/posterTemplate/detailCrop';
 import { buildCatalogSheet, catalogTablesOf, COFFEE_TABLE_SERIES_LABEL, findCatalogTable, isCoffeeTableSeries, loadCatalogTableImage } from '../services/posterTemplate/coffeeTableCatalog';
-import { composeTemplateA, templateADetailAspect, TEMPLATE_A_HERO_RATIO } from '../services/posterTemplate/templateA';
+import { composeTemplateA, detailImageRects, templateADetailAspect, TEMPLATE_A_HERO_RATIO } from '../services/posterTemplate/templateA';
+import { composeSingleChairPoster, SINGLE_CHAIR_MAIN_ASPECT, SINGLE_CHAIR_SECOND_ASPECT } from '../services/posterTemplate/singleChairPoster';
 import {
   buildPosterFilmPrompt,
   heroFromEditedPoster,
@@ -396,8 +397,22 @@ router.post('/template-a/swap-details', async (req: AuthenticatedRequest, res: R
       for (let k = 0; k < photoForSlot.length && rest.length; k++) if (!photoForSlot[k]) photoForSlot[k] = bufs[rest.shift()!]!;
     }
 
+    // 没换实拍的格子：从现有海报上原样取回那一格的细节图（用户看到的就是它，可能是当初的细节实拍）。
+    // 以前从主场景按定位框重裁，只改文案时细节图也跟着变了（2026-12-06「听竹」改第 3 格描述，头枕特写变成了人物）
+    const rects = detailImageRects(concept.details.length);
+    const keepFromPoster = async (k: number): Promise<Buffer | null> => {
+      const r = rects[k];
+      if (!r) return null;
+      try {
+        return await sharp(poster).extract(r).png().toBuffer();
+      } catch {
+        return null;
+      }
+    };
+    const kept = await Promise.all(concept.details.map((_, k) => (photoForSlot[k] ? null : keepFromPoster(k))));
+
     const boxes: any[] = Array.isArray(storedDetails) ? storedDetails : [];
-    const needHeroLocate = concept.details.some((_, k) => !photoForSlot[k] && !boxes[k]?.box);
+    const needHeroLocate = concept.details.some((_, k) => !photoForSlot[k] && !kept[k] && !boxes[k]?.box);
     const located = needHeroLocate
       ? (await locateDetails(hero, concept.details.map(d => ({ key: d.key, locate: d.locate })), userIdOf(req))).details
       : [];
@@ -418,6 +433,7 @@ router.post('/template-a/swap-details', async (req: AuthenticatedRequest, res: R
           // 用户明确要用这张实拍：框不出部位也用它（整张居中裁），不退回主图
           return cropDetail(photo, { left: 0, top: 0, width: 1, height: 1 }, templateADetailAspect(concept.details.length), { maxBoxWidthRatio: 1, maxBoxHeightRatio: 1, minWidthRatio: 1 });
         }
+        if (kept[k]) return kept[k]!;
         const box = boxes[k]?.box || located[k]?.box;
         return cropDetail(hero, box, templateADetailAspect(concept.details.length));
       })
@@ -443,6 +459,169 @@ router.post('/template-a/swap-details', async (req: AuthenticatedRequest, res: R
     });
   } catch (err: any) {
     sendError(res, err, '替换细节格失败');
+  }
+});
+
+/* ───────── 模板 D：单椅双场景功能海报（版式见 singleChairPoster.ts） ─────────
+ * 构思仍走 /concept（concept.layout === 'dual'、concept.secondProduct 指向第二张整图）。
+ *   POST /template-d/hero     shot=main：产品图出竖幅主场景；shot=second：第二张整图 + 主场景做场景参考出横幅（各扣一张图的点数）
+ *   POST /template-d/compose  两张画面定位椅子 / 细节 / 功能部位，圆形细节、功能符号与清单排版（不出图）
+ */
+router.post('/template-d/hero', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { concept: rawConcept, productImage, secondImage, mainHeroImage, dna, model, resolution, attachments } = req.body || {};
+    if (!rawConcept) return res.status(400).json({ success: false, error: { message: '缺少海报概念 concept' } });
+    const shot: 'main' | 'second' = req.body?.shot === 'second' ? 'second' : 'main';
+    const concept = sanitizeConcept(rawConcept);
+    const toJpeg = async (buf: Buffer, edge: number) =>
+      sharp(buf, { failOn: 'none' }).rotate().flatten({ background: '#ffffff' }).resize(edge, edge, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    const img = (b: Buffer, role: string) => ({ data: `data:image/jpeg;base64,${b.toString('base64')}`, mimeType: 'image/jpeg', role });
+    const images: Array<{ data: string; mimeType: string; role: string }> = [];
+    let detailCount = 0;
+    if (shot === 'main') {
+      images.push(img(await toJpeg(await loadImage(productImage, '产品图'), 1536), 'primary_product'));
+      // 细节实拍最多 2 张（第二张整图不算），帮生图还原面料与缝线；上游约 60 秒断连，图不宜多
+      const bufs = await loadAttachments(attachments, 1024, 85);
+      const roles = concept.attachmentRoles || [];
+      const details = bufs.filter((b, i): b is Buffer => Boolean(b) && roles[i] === 'detail' && i + 1 !== concept.secondProduct).slice(0, 2);
+      detailCount = details.length;
+      images.push(...details.map(b => img(b, 'material_reference')));
+    } else {
+      images.push(img(await toJpeg(await loadImage(secondImage, '第二张产品图'), 1536), 'primary_product'));
+      if (mainHeroImage) images.push(img(await toJpeg(await loadImage(mainHeroImage, '主场景'), 1024), 'scene_reference'));
+      if (productImage) {
+        images.push(img(await toJpeg(await loadImage(productImage, '产品图'), 1024), 'material_reference'));
+        detailCount = 1;
+      }
+    }
+    const prompt = buildSingleChairHeroPrompt(concept, shot, dna, { detailPhotos: detailCount });
+    const requestedModel = typeof model === 'string' && model.trim() ? model.trim() : DEFAULT_HERO_MODEL;
+    const request = (m: string) =>
+      requestGatewayImage({
+        prompt,
+        images,
+        aspectRatio: shot === 'main' ? SINGLE_CHAIR_MAIN_ASPECT : SINGLE_CHAIR_SECOND_ASPECT,
+        resolution: resolution === '1K' || resolution === '4K' ? resolution : '2K',
+        userId: userIdOf(req),
+        deptId: req.headers['x-dept-id'] as string | undefined,
+        timeoutMs: 300000,
+        model: m
+      });
+    let usedModel = requestedModel;
+    let fallbackFrom: string | undefined;
+    let image: Buffer;
+    try {
+      image = await request(usedModel);
+    } catch (err: any) {
+      const fallback = heroFallbackModel(requestedModel);
+      if (!fallback || !isUpstreamDrop(err)) throw err;
+      console.warn(`[PosterTemplate] 单椅${shot === 'main' ? '主场景' : '第二张画面'} ${requestedModel} 断连（${err?.message || err}），改用 ${fallback} 重试一次`);
+      fallbackFrom = requestedModel;
+      usedModel = fallback;
+      image = await request(fallback);
+    }
+    const jpg = await sharp(image, { failOn: 'none' }).rotate().jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer();
+    const meta = await sharp(jpg).metadata();
+    res.json({ success: true, shot, imageDataUrl: `data:image/jpeg;base64,${jpg.toString('base64')}`, width: meta.width, height: meta.height, model: usedModel, fallbackFrom, prompt });
+  } catch (err: any) {
+    sendError(res, err, '生成单椅场景图失败');
+  }
+});
+
+router.post('/template-d/compose', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { mainHeroImage, secondHeroImage, concept: rawConcept, outputScale, attachments } = req.body || {};
+    if (!rawConcept) return res.status(400).json({ success: false, error: { message: '缺少海报概念 concept' } });
+    const concept = sanitizeConcept(rawConcept);
+    // 圆形细节位置固定（上靠背 / 中扶手 / 下座面），先按部位排好，后面定位、裁切、排版都按这个顺序
+    concept.details = orderDualDetails(concept.details);
+    const [heroMain, heroSecond] = await Promise.all([loadImage(mainHeroImage, '主场景'), loadImage(secondHeroImage, '第二张画面')]);
+    const attachmentBufs = await loadAttachments(attachments, 2048, 92);
+    const effects = concept.functionEffects || [];
+    const PRODUCT_KEY = '__product';
+    const EFFECT_KEY = '__effect_';
+    // 第二张画面只标按摩和律动（有人坐着，加热热浪会压在人身上）
+    const secondKinds = new Set(['massage', 'rhythm']);
+    const [mainLoc, secondLoc] = await Promise.all([
+      locateDetails(
+        heroMain,
+        [
+          ...concept.details.map(d => ({ key: d.key, locate: d.locate })),
+          { key: PRODUCT_KEY, locate: '画面中的单椅整体（从靠背顶部到底座、从一侧扶手外沿到另一侧扶手外沿）' },
+          ...effects.map((e, i) => ({ key: `${EFFECT_KEY}${i}`, locate: `画面中单椅的${e.locate}` }))
+        ],
+        userIdOf(req)
+      ),
+      effects.some(e => secondKinds.has(e.kind))
+        ? locateDetails(
+            heroSecond,
+            effects.map((e, i) => ({ key: `${EFFECT_KEY}${i}`, locate: e.kind === 'massage' ? '画面中单椅靠背上、人物肩膀以下背后露出的那块靠背区域' : `画面中单椅的${e.locate}` })).filter((_, i) => secondKinds.has(effects[i].kind)),
+            userIdOf(req)
+          )
+        : Promise.resolve({ details: [] as any[], warnings: [] as string[] })
+    ]);
+    const visionBox = (list: any[], key: string) => {
+      const d = list.find(x => x.key === key);
+      return d?.source === 'vision' ? d.box : null;
+    };
+    const productBox = visionBox(mainLoc.details, PRODUCT_KEY);
+    const mainEffects = effects
+      .map((e, i) => ({ kind: e.kind, label: e.label, desc: e.desc, box: visionBox(mainLoc.details, `${EFFECT_KEY}${i}`) }))
+      .filter((e): e is typeof e & { box: NonNullable<typeof e.box> } => Boolean(e.box));
+    const secondEffects = effects
+      .map((e, i) => ({ kind: e.kind, label: e.label, desc: e.desc, box: secondKinds.has(e.kind) ? visionBox(secondLoc.details, `${EFFECT_KEY}${i}`) : null }))
+      .filter((e): e is typeof e & { box: NonNullable<typeof e.box> } => Boolean(e.box));
+
+    // 圆形细节：有对应实拍就用实拍（框出部位按正方形裁），否则从主场景裁
+    const squareCrop = async (image: Buffer, box: any) => {
+      const meta = await sharp(image, { failOn: 'none' }).rotate().metadata();
+      const w = meta.autoOrient?.width || meta.width || 0;
+      const h = meta.autoOrient?.height || meta.height || 0;
+      return sharp(image, { failOn: 'none' }).rotate().extract(circleCropRect(box, w, h, 0.02)).png().toBuffer();
+    };
+    const located = concept.details.map(d => mainLoc.details.find(x => x.key === d.key));
+    const crops = await Promise.all(
+      concept.details.slice(0, 3).map(async (spec, i) => {
+        const role = spec.photo ? (concept.attachmentRoles || [])[spec.photo - 1] : undefined;
+        const photo = spec.photo && spec.photo !== concept.secondProduct && role !== 'scene' && role !== 'ignore' ? attachmentBufs[spec.photo - 1] : null;
+        if (photo) {
+          try {
+            const { details } = await locateDetails(photo, [{ key: spec.key, locate: spec.locate }], userIdOf(req));
+            if (details[0]?.source === 'vision') return await squareCrop(photo, details[0].box);
+            // 实拍框不出部位：整张居中取正方形（实拍本身就是这个部位的特写）
+            return await squareCrop(photo, { left: 0.1, top: 0.1, width: 0.8, height: 0.8 });
+          } catch (err: any) {
+            console.warn(`[PosterTemplate] 单椅细节附图${spec.photo} 裁切失败，改从主场景裁:`, err?.message || err);
+          }
+        }
+        const box = located[i]?.box || { left: 0.3, top: 0.4, width: 0.4, height: 0.3 };
+        return squareCrop(heroMain, box);
+      })
+    );
+    const result = await composeSingleChairPoster({
+      heroMain,
+      heroSecond,
+      outputScale: Number(outputScale) === 2 ? 2 : 1,
+      title: { name: concept.name, subtitle: concept.subtitle },
+      accentColor: concept.accentColor,
+      productBox: productBox || undefined,
+      mainEffects,
+      secondEffects,
+      details: concept.details.slice(0, 3).map((d, i) => ({ image: crops[i], title: d.title, desc: d.desc })),
+      functions: effects.map(e => ({ kind: e.kind, label: e.label, desc: e.desc }))
+    });
+    res.json({
+      success: true,
+      imageDataUrl: `data:image/jpeg;base64,${result.buffer.toString('base64')}`,
+      width: result.width,
+      height: result.height,
+      layout: result.layout,
+      details: located.filter(Boolean),
+      productBox,
+      warnings: [...mainLoc.warnings, ...secondLoc.warnings].filter(w => !w.includes('单椅整体') && !w.includes('靠背区域'))
+    });
+  } catch (err: any) {
+    sendError(res, err, '单椅双场景海报排版失败');
   }
 });
 

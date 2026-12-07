@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { composeTemplateA, detailStripGeometry, templateADetailAspect, TEMPLATE_A_SIZE } from '../services/posterTemplate/templateA';
+import { composeTemplateA, detailImageRects, detailStripGeometry, templateADetailAspect, TEMPLATE_A_SIZE } from '../services/posterTemplate/templateA';
 import { clampDetailCount, fitDetailCount, sanitizeConcept, buildConceptPrompt } from '../services/posterTemplate/posterConcept';
 
 const solid = (w: number, h: number, c: string) => sharp({ create: { width: w, height: h, channels: 3, background: c } }).jpeg().toBuffer();
@@ -46,6 +46,34 @@ describe('细节格 3–6 格', () => {
       const out = await composeTemplateA({ hero, title: { name: '镜界', subtitle: '天地之间，舒展自在', inspiration: '' }, details });
       expect(out.width).toBe(2048);
       if (process.env.SAVE_POSTER_SAMPLES) await sharp(out.buffer).resize(1024).toFile(`${process.env.SAVE_POSTER_SAMPLES}/cells-${n}.jpg`);
+    }
+  }, 60000);
+});
+
+describe('只改文案时细节图原样取回', () => {
+  it('detailImageRects 和排版里每格细节图的位置一致（3–6 格）', async () => {
+    const hero = await solid(2048, 1175, '#8fb0c8');
+    const colors = ['#d02020', '#20a040', '#2040d0', '#d0a020', '#a020d0', '#20c0c0'];
+    for (const n of [3, 4, 5, 6]) {
+      const details = await Promise.all(
+        Array.from({ length: n }, async (_, i) => ({ image: await solid(400, 300, colors[i]), title: `细节${i + 1}`, desc: '饱满造型 · 圆润包覆' }))
+      );
+      const out = await composeTemplateA({ hero, title: { name: '镜界', subtitle: '天地之间，舒展自在', inspiration: '' }, details });
+      const rects = detailImageRects(n);
+      expect(rects).toHaveLength(n);
+      for (let i = 0; i < n; i++) {
+        const r = rects[i];
+        // 取每格细节图的中心一小块，颜色应是这一格的填充色
+        const { data } = await sharp(out.buffer)
+          .extract({ left: r.left + Math.round(r.width / 2) - 4, top: r.top + Math.round(r.height / 2) - 4, width: 8, height: 8 })
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const want = colors[i].match(/\w\w/g)!.map(h => parseInt(h, 16));
+        expect(Math.abs(data[0] - want[0]) + Math.abs(data[1] - want[1]) + Math.abs(data[2] - want[2])).toBeLessThan(40);
+        // 四角也在这一格图内（不是细节栏底色）
+        const corner = await sharp(out.buffer).extract({ left: r.left + 2, top: r.top + 2, width: 2, height: 2 }).raw().toBuffer();
+        expect(Math.abs(corner[0] - want[0]) + Math.abs(corner[1] - want[1]) + Math.abs(corner[2] - want[2])).toBeLessThan(60);
+      }
     }
   }, 60000);
 });

@@ -15,6 +15,12 @@
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTemplatePoster / handleAddProductNode；按产品节点加锁，多产品可并发。只有主产品节点（img-node-1 / product-image-node-1）带 DNA 和企划，其他产品以图片为准。
 - 对话框附件“加为新产品”，一次最多 4 张。
 
+## 单椅双场景功能海报（模板 D，server/services/posterTemplate/singleChairPoster.ts，路由 /api/poster-templates/template-d/*）
+- 触发：仍走 4/3 产品海报（/concept）。单椅 + 附图里有同款另一状态的整图（功能位打开 / 人物使用）时，构思输出 layout='dual'、secondProduct=附图序号；applyDualLayout 校验不成立就退回模板 A。
+- 出 2 张图（共 10000 点 = ￥1）：shot=main 竖幅 2:3 主场景（无人物），shot=second 横幅 4:3（第二张整图 + 主场景做场景参考，人物在这张）。compose 不出图。
+- 版式 2048×1536：左 976px 主场景 + 居中标题 + 按摩透视窗/热浪/律动符号与图标徽章；右侧面板色取自椅子颜色压深，放靠背大圆 + 按摩机芯示意小圆、第二张画面（右侧大弧框）、扶手侧袋圆、功能清单、座面圆。
+- 前端：handleGenerateTemplatePoster 里 concept.layout==='dual' 分支，节点 id `template-poster-d-*`，templatePoster.template === 'D'；对话附图上限放宽到 6 张。换细节格（swap-details）、成片只支持模板 A。
+
 ## 面料色卡海报（模板 C，server/services/posterTemplate/textilePoster.ts + textileConcept.ts，路由 /api/poster-templates/textile/*）
 - 和“沙发面料海报”（fabric*，模板 B）不是一回事：这个是纯面料——本地面料文件夹里选一款做主色，同文件夹自动配色，大面料特写 + 名称说明 + 色卡 + 氛围图拼块。
 - 三种版式 slant 斜切 / hex 六边形 / circle 圆形，坐标全在 TEXTILE_LAYOUTS；画布 2000×1414。底色 deriveBackground 取自主面料，文字是真实字体。
@@ -28,6 +34,14 @@
 ## 本地素材文件夹（本机调试兜底）
 - 浏览器 showDirectoryPicker 在内嵌浏览器/受保护目录（桌面、文档、下载、用户目录、盘符根）会 AbortError，云端 Chrome 正常。
 - 本机调试用素材面板里的“输入路径读取”：server/routes/localFolderRoutes.ts（/api/local-folder/*）让服务端按路径读；只在非生产环境 + 回环地址启用，云端部署永远 404。改了这个路由要重启服务。
+
+## 调整画面（edit_image，imageTextEditService.editImageByInstruction）
+- 指令涉及人物（involvesPerson）时自动追加 PERSON_EDIT_RULES：人物身边不放抱枕、全沙发最多 1 个；坐单个座位正中不压拼缝；不多出手脚。
+- 出图后人物复核：看手（先框人物裁切放大，sol + astra 任一判多余就算）、抱枕、拼缝三项，再加一项原图对比（沙发座位/扶手箱/脚托是否被改、是否坐在功能位）并行；不合格时由前端 handleEditImage 带 fixIssues 另发一次请求重出（多扣 5000 点；同一请求里重出必超 300 秒，12-06 实测），问题没变少就用第一版，结果写在任务卡片和对话里；仍不合格时节点标题和 screenTitle（卡片上显示的是它）加“（复核未通过：…）”。
+- 要求里提到功能位/脚托时，出图前先用视觉模型定位原图里脚托伸出的是从左数第几座（locateOpenSeat），写进提示词；只说“打开的功能位”时模型会坐错座位、另开脚托、凭空加扶手箱（12-07 雪序）。
+- 4/3 海报整图修改时底部细节栏原样贴回（bottomStripToKeep / keepBottomStrip），要求里提到细节格、底部、小图时才放开。
+- 换细节格（swap-details）只改文案时，没换实拍的格子按 detailImageRects 从现有海报原样取回，不从主场景重裁。
+- 改字前先按原文定位海报（src/utils/posterTextLocate.ts）：细节格文字自动改走 template_details；找不到就请用户 @，不默认改最新一张。画布摘要列全画布海报（不只当前对话）。整图问手几乎必漏，别改回去。
 
 ## 已知问题
 - Supabase 网络常 ECONNRESET，上传/读取会卡，重试即可。

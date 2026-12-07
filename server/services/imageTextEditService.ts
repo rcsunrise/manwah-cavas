@@ -9,6 +9,7 @@ import { supabaseAdmin } from '../../src/lib/supabase';
 import { VideoSourceImageResolver } from './video/videoSourceImageResolver';
 import { persistAssetToDisk } from '../routes/canvasRoutes';
 import { internalGatewayHeaders } from '../middleware/apiGuard';
+import { chatCompletionText } from './posterTemplate/chatFallback';
 
 const EDIT_MODELS = ['gpt-image-2.5-sunburst-c', 'gemini-nano-banana-2.1-preview'];
 /** 按要求整体修改画面：默认 GPT 2.6 Flare（产品保真、出图快），失败时回落 Nano Banana 2.1 */
@@ -546,13 +547,265 @@ export interface ImageInstructionEditResult {
   objectKey: string;
   model: string;
   attempts: number;
+  /** 涉及人物的修改：出图后视觉复核的结果 */
+  personReview?: PersonReviewOutcome;
+}
+
+export interface PersonReviewOutcome {
+  /** 是否真的做了复核（视觉模型不可用时为 false） */
+  checked: boolean;
+  /** 复核不合格后是否自动重出了一次 */
+  retried: boolean;
+  /** 最终返回的这张图仍存在的问题（中文短句），空数组表示通过 */
+  issues: string[];
+}
+
+/**
+ * 修改要求是否在画面里加入 / 调整人物。只是“去掉人物”的不算。
+ * 涉及人物时要追加 PERSON_EDIT_RULES，并在出图后复核。
+ */
+export function involvesPerson(instruction: string): boolean {
+  const text = String(instruction || '');
+  const personWord = /人物|模特|女性|男性|女士|男士|女生|男生|女孩|男孩|老人|孩子|一家|夫妻|情侣|躺靠|半躺|倚靠|躺在|坐在|入座/;
+  if (!personWord.test(text)) return false;
+  // 只是去掉人物：去掉这些短语后不再提到人物就不算
+  const stripped = text.replace(/(移除|去掉|去除|删除|删掉|不要|不需要|拿掉)(画面中的|画面里的|现有的?|所有的?)?(人物|模特|人)/g, '');
+  return personWord.test(stripped);
+}
+
+/** 画面里有人物坐 / 躺在沙发上时的固定规则：抱枕、坐的位置、人体结构 */
+export const PERSON_EDIT_RULES =
+  '[人物规则] ' +
+  '1. 抱枕：人物所坐的座位上、人物身边的扶手上、和人物相邻的座位上都不要有抱枕；整张沙发最多保留 1 个抱枕，放在离人物最远的那一端座位，原图其余抱枕全部去掉。' +
+  '2. 坐的位置：人物只占一个座位，坐在这个座位的正中——臀部落在这一块座垫的左右中线上，背靠这个座位自己的靠背，头靠这个座位的头枕；身体不要跨在两块座垫之间的拼缝上，头不要靠在两个头枕之间。脚托打开时就坐在脚托打开的那个座位上，双腿放在这个座位的脚托上。' +
+  '3. 人体：画面里的人物结构完整正常——两只胳膊、两只手，每只手都连着自己的手臂，手指数量正常；扶手、靠背、座面和茶几上不要出现多余的手、手臂或腿。' +
+  '4. 沙发结构：座位数量、扶手箱、每个座位脚托的收起 / 伸出状态都和原图一致——不要为了放人物去打开别的座位的脚托，不要新增扶手箱、边几或座位；道具放在原图已有的扶手箱上。';
+
+/** 要求里要人物坐 / 躺在打开的功能位（脚托伸出的座位）上 */
+export function wantsFunctionSeat(instruction: string): boolean {
+  return /功能位|脚托|躺椅位|电动位|伸展位/.test(String(instruction || ''));
+}
+
+export interface OpenSeat {
+  seats: number;
+  /** 脚托伸出的座位，从左数，1 开始 */
+  open: number[];
+  /** 第一个伸出座位的框（0–1000 归一化 [ymin,xmin,ymax,xmax]） */
+  box?: number[];
+}
+
+const OPEN_SEAT_PROMPT =
+  '这是一张沙发产品图。请从画面左到右逐个描述沙发的每一个座位（多人位沙发的每块座垫、独立的单人椅都各算一个座位），说明每个座位下方的脚托是收起还是已经向前伸出。最后一行只输出 JSON：{"seats":座位总数,"open":[脚托已伸出的座位序号，从左数，从 1 开始],"box_2d":[ymin,xmin,ymax,xmax] 第一个脚托伸出的座位（含伸出的脚托）的框，0–1000 归一化整数；没有伸出的就给 null}';
+
+/** 把视觉模型的回答整理成 OpenSeat；没有伸出的脚托或回答不合法返回 null */
+export function parseOpenSeat(obj: any): OpenSeat | null {
+  const seats = Math.round(Number(obj?.seats));
+  if (!Number.isFinite(seats) || seats < 1 || seats > 8) return null;
+  const open = (Array.isArray(obj?.open) ? obj.open : [])
+    .map((v: any) => Math.round(Number(v)))
+    .filter((v: number) => Number.isFinite(v) && v >= 1 && v <= seats);
+  if (!open.length) return null;
+  const box = Array.isArray(obj?.box_2d) && obj.box_2d.length === 4 && obj.box_2d.every((v: any) => Number.isFinite(Number(v))) ? obj.box_2d.map(Number) : undefined;
+  return { seats, open: [...new Set<number>(open)].sort((a, b) => a - b), box };
+}
+
+/** 原图里哪个座位的脚托已经伸出，写成改图模型能照做的位置描述 */
+export function openSeatHint(seat: OpenSeat): string {
+  const k = seat.open[0];
+  const side = k === seat.seats ? '，也就是最右端那个座位' : k === 1 ? '，也就是最左端那个座位' : '';
+  const span = seat.box ? `，在画面横向约 ${Math.round(seat.box[1] / 10)}%–${Math.round(seat.box[3] / 10)}% 的位置` : '';
+  return (
+    `[功能位] 原图沙发从左到右共 ${seat.seats} 个座位，脚托已经伸出的是从左数第 ${k} 个座位${side}${span}。` +
+    `人物必须坐 / 半躺在这个座位上，双腿放在这个座位已伸出的脚托上，并去掉这个座位上的抱枕；其他座位的脚托保持收起，不要另外打开。`
+  );
+}
+
+async function locateOpenSeat(image: Buffer, userId: string): Promise<OpenSeat | null> {
+  try {
+    const small = (await sharp(image).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer()).toString('base64');
+    const r = await chatCompletionText({ prompt: OPEN_SEAT_PROMPT, images: [{ mimeType: 'image/jpeg', data: small }], temperature: 0, userId, models: ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-astra'], timeoutMs: 30_000 });
+    return parseOpenSeat(parseLastJson(r.text));
+  } catch (err: any) {
+    console.warn('[ImageInstructionEdit] 功能位定位失败:', err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * 人物复核：三个问题分开问、并行跑。一次问全三项时模型常漏判（2026-12-05 用画布 d5be503f 的
+ * 听竹/雪绵/昼屿修改图实测），分开问并让模型先描述再给 JSON 准确得多。
+ * 手：gpt-6.1-sol 与 gpt-6-astra 各看一遍，任一看到多余的手就算（漏判比误判代价大）。
+ */
+const PERSON_REVIEW_QUESTIONS = {
+  hand:
+    '这是从沙发海报里裁出的人物局部（也可能是整张海报），人物坐或躺在沙发上。请仔细数画面里出现的每一只人手（包括扶手上、靠背上、座面上、茶几上的）。逐只说明它在哪里、是否通过手臂连着人物的身体。最后一行只输出 JSON：{"person":画面里有没有人物 true 或 false,"attached":连着身体的手的数量,"detached":不连着人物手臂的手的数量}',
+  pillow:
+    '这是一张沙发海报，画面里有人物坐或躺在沙发上。先说明人物坐在哪个座位，再列出画面里每一个抱枕 / 靠垫所在的位置。人物所坐的座位上、人物身边紧挨着的扶手上、或与人物相邻的下一个座位上有抱枕，就算“身边有抱枕”。最后一行只输出 JSON：{"near":true 或 false}',
+  seam:
+    '这是一张沙发海报，画面里有人物坐或躺在沙发上。多人位沙发由几块独立座垫拼成，相邻座垫之间有一条拼缝，每个座位有自己的靠背和头枕。请先描述：人物的臀部落在哪一块座垫上、在这块座垫的中间还是边缘；人物的后背和头靠在哪个靠背 / 头枕上，是否正好跨在两个靠背之间。最后一行只输出 JSON：{"onSeam":true 或 false}（臀部或后背明显跨在两块座垫 / 两个靠背之间填 true；单人椅填 false）'
+};
+
+/**
+ * 沙发结构 / 功能位复核：原图和修改图一起给模型比。改图模型会为了放人物另开一个脚托、凭空加扶手箱
+ * （2026-12-07 雪序：人物坐到三人位第 2 座、新开了脚托，真正打开的第 3 座没人）。
+ */
+export function structureReviewPrompt(seat: OpenSeat | null): string {
+  return (
+    '图1 是修改前的原图，图2 是修改后的图（加了人物等）。只比较沙发本身：请先分别描述两张图里沙发从左到右有几个座位、几个扶手箱 / 茶几位、哪几个座位的脚托是伸出的；' +
+    (seat ? `再说明人物在图2里坐在从左数第几个座位、双腿是否放在这个座位伸出的脚托上（原图脚托伸出的是从左数第 ${seat.open.join('、')} 个座位）。` : '再说明人物在图2里坐在从左数第几个座位。') +
+    '最后一行只输出 JSON：{"structureSame":沙发的座位数、扶手箱、脚托伸出的位置是否与原图一致 true/false,"personSeat":人物坐的座位从左数序号,"onOpenSeat":人物是否坐在原图里脚托已伸出的那个座位上 true/false}'
+  );
+}
+
+const PERSON_BOX_PROMPT =
+  '框出画面里坐或躺在沙发上的人物，连同她身体两侧紧挨着的沙发扶手 / 靠背一起框进来。最后一行只输出 JSON：{"box_2d":[ymin,xmin,ymax,xmax]}，坐标为 0–1000 的归一化整数。';
+
+/** 按 0–1000 归一化的 box_2d 把人物区域放大 1.3 倍裁出来（1280 内 JPEG）；框不合法返回 null */
+export async function cropPersonRegion(image: Buffer, box: any): Promise<Buffer | null> {
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((v: any) => Number.isFinite(Number(v)))) return null;
+  const [y0, x0, y1, x1] = box.map(Number);
+  if (x1 <= x0 || y1 <= y0) return null;
+  const meta = await sharp(image).metadata();
+  const W = meta.width!, H = meta.height!;
+  const w = ((x1 - x0) * W / 1000) * 1.3, h = ((y1 - y0) * H / 1000) * 1.3;
+  const cx = ((x0 + x1) / 2) * W / 1000, cy = ((y0 + y1) / 2) * H / 1000;
+  const left = Math.max(0, Math.round(cx - w / 2)), top = Math.max(0, Math.round(cy - h / 2));
+  const width = Math.min(W - left, Math.round(w)), height = Math.min(H - top, Math.round(h));
+  if (width < 32 || height < 32) return null;
+  return sharp(image).extract({ left, top, width, height }).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 90 }).toBuffer();
+}
+
+/** 取模型回答里最后一个 JSON 对象（前面允许有描述文字、代码块）；取不到返回 null */
+export function parseLastJson(text: string): any | null {
+  const cleaned = String(text || '').replace(/```json|```/g, '');
+  const all = cleaned.match(/\{[^{}]*\}/g);
+  if (!all?.length) return null;
+  try {
+    const obj = parseLooseJson(all[all.length - 1]);
+    return obj && typeof obj === 'object' ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface PersonReviewAnswers {
+  /** 每个看手的模型各一个回答 */
+  hand: Array<any | null>;
+  pillow: any | null;
+  seam: any | null;
+  /** 原图对比：沙发结构是否一致、人物是否在功能位上（没比就不填） */
+  structure?: any | null;
+  /** 要求里要人物坐功能位，且原图里确实有伸出的脚托 */
+  checkOpenSeat?: boolean;
+}
+
+/** 把几个问题的回答合成问题列表；全都没拿到回答返回 null（当作没复核） */
+export function personReviewIssues(a: PersonReviewAnswers): string[] | null {
+  const hands = a.hand.filter(Boolean);
+  if (!hands.length && !a.pillow && !a.seam) return null;
+  const yes = (v: any) => v === true || v === 'true';
+  const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  if (hands.length && hands.every(h => h.person === false || h.person === 'false')) return ['画面里没有出现人物'];
+  const issues: string[] = [];
+  // 一个人最多两只手；画面里多人时 attached 会超过 2，只看 detached
+  if (hands.some(h => num(h.detached) > 0)) issues.push('出现了多余的手或肢体');
+  if (a.pillow && yes(a.pillow.near)) issues.push('人物身边还有抱枕');
+  if (a.seam && yes(a.seam.onSeam)) issues.push('人物坐在两个座位之间的拼缝上');
+  const no = (v: any) => v === false || v === 'false';
+  if (a.checkOpenSeat && a.structure && no(a.structure.onOpenSeat)) issues.push('人物没有坐在脚托已伸出的那个座位上');
+  if (a.structure && no(a.structure.structureSame)) issues.push('沙发结构被改了（座位、扶手箱或脚托和原图不一致）');
+  return issues;
+}
+
+export async function reviewPersonEdit(image: Buffer, userId: string, ctx: { original?: Buffer; openSeat?: OpenSeat | null } = {}): Promise<string[] | null> {
+  try {
+    const small = (await sharp(image).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer()).toString('base64');
+    const ask = async (prompt: string, models: string[]) => {
+      try {
+        const r = await chatCompletionText({ prompt, images: [{ mimeType: 'image/jpeg', data: small }], temperature: 0, userId, models, timeoutMs: 45_000 });
+        return parseLastJson(r.text);
+      } catch (err: any) {
+        console.warn('[ImageInstructionEdit] 人物复核单项失败:', err?.message || err);
+        return null;
+      }
+    };
+    // 看手要先把人物连同身边扶手裁出来放大再问：整张图里手太小，实测几乎都漏判
+    const handImage = async () => {
+      const box = parseLastJson(
+        (await chatCompletionText({ prompt: PERSON_BOX_PROMPT, images: [{ mimeType: 'image/jpeg', data: small }], temperature: 0, userId, timeoutMs: 30_000 })).text
+      )?.box_2d;
+      const crop = await cropPersonRegion(image, box);
+      return crop ? crop.toString("base64") : small;
+    };
+    const askHand = async (models: string[], data: string) => {
+      try {
+        const r = await chatCompletionText({ prompt: PERSON_REVIEW_QUESTIONS.hand, images: [{ mimeType: 'image/jpeg', data }], temperature: 0, userId, models, timeoutMs: 45_000 });
+        return parseLastJson(r.text);
+      } catch (err: any) {
+        console.warn('[ImageInstructionEdit] 人物复核看手失败:', err?.message || err);
+        return null;
+      }
+    };
+    const handsP = handImage()
+      .catch(() => small)
+      .then(data => Promise.all([askHand(['gpt-6.1-sol', 'gpt-6-sol'], data), askHand(['gpt-6-astra'], data)]));
+    const structureP = (async () => {
+      if (!ctx.original) return null;
+      try {
+        const orig = (await sharp(ctx.original).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer()).toString('base64');
+        const r = await chatCompletionText({
+          prompt: structureReviewPrompt(ctx.openSeat || null),
+          images: [{ mimeType: 'image/jpeg', data: orig }, { mimeType: 'image/jpeg', data: small }],
+          temperature: 0,
+          userId,
+          models: ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-astra'],
+          timeoutMs: 45_000
+        });
+        return parseLastJson(r.text);
+      } catch (err: any) {
+        console.warn('[ImageInstructionEdit] 沙发结构复核失败:', err?.message || err);
+        return null;
+      }
+    })();
+    const [[handSol, handAstra], pillow, seam, structure] = await Promise.all([
+      handsP,
+      ask(PERSON_REVIEW_QUESTIONS.pillow, ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-astra']),
+      ask(PERSON_REVIEW_QUESTIONS.seam, ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-astra']),
+      structureP
+    ]);
+    const issues = personReviewIssues({ hand: [handSol, handAstra], pillow, seam, structure, checkOpenSeat: Boolean(ctx.openSeat) });
+    console.info(`[ImageInstructionEdit] 人物复核：${issues ? issues.join('；') || '通过' : '未拿到结果'}`);
+    return issues;
+  } catch (err: any) {
+    console.warn('[ImageInstructionEdit] 人物复核失败:', err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * 把原图底部 ratio 高度的一条（4/3 海报的细节栏）原样贴回改好的图上。
+ * ratio 不在 (0, 0.5) 内时原样返回。edited 与 original 尺寸须相同。
+ */
+export async function keepBottomStrip(edited: Buffer, original: Buffer, ratio?: number): Promise<Buffer> {
+  if (!ratio || !(ratio > 0 && ratio < 0.5)) return edited;
+  const meta = await sharp(edited).metadata();
+  const W = meta.width!, H = meta.height!;
+  const top = Math.round(H * (1 - ratio));
+  const strip = await sharp(original).resize(W, H, { fit: 'fill' }).extract({ left: 0, top, width: W, height: H - top }).png().toBuffer();
+  return sharp(edited).composite([{ input: strip, left: 0, top }]).png().toBuffer();
 }
 
 /**
  * 按对话里的要求整体修改一张图（换背景、调光线、改氛围、加减道具等），产品本身必须保持不变。
  * 改字请用 editImageText（只重绘文字区域，更精确）。
+ * 涉及人物时追加抱枕 / 坐位置 / 人体规则，出图后用视觉模型复核，结果放在 personReview 里。
+ * fixIssues：上一次复核发现的问题（前端自动重出时带上），写进提示词要求这次改正。
  */
-export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string }): Promise<ImageInstructionEditResult> {
+export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string; fixIssues?: string[]; keepBottomRatio?: number }): Promise<ImageInstructionEditResult> {
+  const fix = (Array.isArray(input.fixIssues) ? input.fixIssues : [])
+    .map(s => String(s || '').trim().slice(0, 40))
+    .filter(Boolean)
+    .slice(0, 4);
   const instruction = input.instruction?.trim();
   if (!instruction) throw new Error('缺少修改要求');
   const userId = input.userId || 'system';
@@ -561,37 +814,61 @@ export async function editImageByInstruction(input: { imageUrl: string; instruct
   const meta = await sharp(base).metadata();
   const W = meta.width!, H = meta.height!;
   const aspectRatio = closestAspectRatio(W, H);
-  const prompt =
+  const withPerson = involvesPerson(instruction);
+  // 人物要坐功能位：先看原图里到底是哪个座位的脚托伸出，写成明确位置。只说“打开的功能位”时改图模型常坐错座位、另开一个脚托
+  const openSeat = withPerson && wantsFunctionSeat(instruction) ? await locateOpenSeat(base, userId) : null;
+  if (openSeat) console.info(`[ImageInstructionEdit] 功能位：共 ${openSeat.seats} 座，伸出的是第 ${openSeat.open.join('、')} 座`);
+  const buildPrompt = () =>
     `按以下要求修改这张电商海报：${instruction}。` +
+    (withPerson ? PERSON_EDIT_RULES : '') +
+    (openSeat ? openSeatHint(openSeat) : '') +
+    (fix.length ? `上一版出现了这些问题：${fix.join('；')}。这一次必须改正，同时严格遵守人物规则。` : '') +
     `必须遵守：画面中的家具产品（造型、比例、颜色、材质、缝线与结构细节）与原图完全一致，不得重画或变形；` +
     `要求里没有提到的内容（构图、机位、文字、其余道具）保持原样；保持原图画幅比例，写实摄影质感。`;
 
   let lastError: any = null;
   let attempts = 0;
-  // Cloud Run 单次请求最多 300 秒：两个模型总共不能超过，否则前端只会收到 504「upstream request timeout」。
+  // Cloud Run 单次请求最多 300 秒：所有出图 + 复核总共不能超过，否则前端只会收到 504「upstream request timeout」。
   // 第一个模型最多给 170 秒，剩下的时间留给备用模型；剩余不足 40 秒就不再试了。
   const startedAt = Date.now();
   const BUDGET_MS = 270_000;
+  const remainingMs = () => BUDGET_MS - (Date.now() - startedAt);
+
+  let first: { buffer: Buffer; model: string } | null = null;
   for (const [i, model] of INSTRUCTION_EDIT_MODELS.entries()) {
-    const remaining = BUDGET_MS - (Date.now() - startedAt);
+    const remaining = remainingMs();
     if (remaining < 40_000) break;
     attempts++;
     const timeoutMs = i === 0 && INSTRUCTION_EDIT_MODELS.length > 1 ? Math.min(170_000, remaining - 20_000) : remaining - 20_000;
     try {
-      const edited = await callImageEdit({ model, prompt, image: base, userId, aspectRatio, timeoutMs });
-      // 统一回原尺寸，便于在画布上与原图对比
-      const resized = await sharp(edited).resize(W, H, { fit: 'cover' }).png().toBuffer();
-      const saved = await saveResultImage(resized);
-      return { ...saved, model, attempts };
+      const edited = await callImageEdit({ model, prompt: buildPrompt(), image: base, userId, aspectRatio, timeoutMs });
+      // 统一回原尺寸，便于在画布上与原图对比；4/3 海报的底部细节栏原样贴回（改图模型会把细节图和小字一起重画走样）
+      first = { buffer: await keepBottomStrip(await sharp(edited).resize(W, H, { fit: 'cover' }).png().toBuffer(), base, input.keepBottomRatio), model };
+      break;
     } catch (err: any) {
       lastError = err;
       console.warn(`[ImageInstructionEdit] ${model} attempt failed:`, err?.message || err);
     }
   }
-  const timedOut = /timeout|aborted|TimeoutError/i.test(String(lastError?.message || lastError?.name || ''));
-  throw lastError
-    ? timedOut
-      ? new Error('图片模型响应太慢（超过 4 分钟），这次没有改成。请稍后重试；如果连续超时，可能是网关繁忙。')
-      : lastError
-    : new Error('修改失败，请稍后重试');
+  if (!first) {
+    const timedOut = /timeout|aborted|TimeoutError/i.test(String(lastError?.message || lastError?.name || ''));
+    throw lastError
+      ? timedOut
+        ? new Error('图片模型响应太慢（超过 4 分钟），这次没有改成。请稍后重试；如果连续超时，可能是网关繁忙。')
+        : lastError
+      : new Error('修改失败，请稍后重试');
+  }
+
+  if (!withPerson) {
+    const saved = await saveResultImage(first.buffer);
+    return { ...saved, model: first.model, attempts };
+  }
+
+  // 人物复核：多余的手 / 人物旁有抱枕 / 坐在拼缝上 / 沙发结构被改或没坐功能位（和原图对比）。
+  // 不合格时不在这次请求里重出：一次出图约 2–3 分钟，同一请求里再出一张必超 Cloud Run 300 秒
+  // （2026-12-06 实测重出超时）。由前端带着 fixIssues 另发一次请求重出。
+  const issues = remainingMs() >= 15_000 ? await reviewPersonEdit(first.buffer, userId, { original: base, openSeat }) : null;
+  const review: PersonReviewOutcome = { checked: issues !== null, retried: Boolean(fix.length), issues: issues || [] };
+  const saved = await saveResultImage(first.buffer);
+  return { ...saved, model: first.model, attempts, personReview: review };
 }

@@ -39,7 +39,7 @@ router.post('/', optionalAuthenticateToken as any, async (req: AuthenticatedRequ
  * body: { imageUrl, instruction }
  */
 router.post('/instruction', optionalAuthenticateToken as any, async (req: AuthenticatedRequest, res: Response) => {
-  const { imageUrl, instruction } = req.body || {};
+  const { imageUrl, instruction, fixIssues, keepBottomRatio } = req.body || {};
   if (!imageUrl || typeof imageUrl !== 'string') {
     return res.status(400).json({ success: false, error: '缺少要修改的图片 (imageUrl)' });
   }
@@ -47,7 +47,7 @@ router.post('/instruction', optionalAuthenticateToken as any, async (req: Authen
     return res.status(400).json({ success: false, error: '缺少修改要求 (instruction)' });
   }
   try {
-    const result = await editImageByInstruction({ imageUrl, instruction: instruction.trim().slice(0, 500), userId: req.user?.id });
+    const result = await editImageByInstruction({ imageUrl, instruction: instruction.trim().slice(0, 500), userId: req.user?.id, fixIssues: Array.isArray(fixIssues) ? fixIssues : undefined, keepBottomRatio: Number(keepBottomRatio) || undefined });
     return res.json({ success: true, data: result });
   } catch (err: any) {
     console.warn('[ImageTextEditRoutes] instruction edit failed:', err?.message || err);

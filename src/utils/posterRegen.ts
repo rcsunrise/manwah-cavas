@@ -24,6 +24,16 @@ export function posterRegenOptions(tp: any): PosterRegenOption[] {
   if (tp.template === 'A') {
     return [{ label: '再出一版', hint: '换一个没用过的场景方向，重出主图（约 ￥0.5）', actionId: 'template_poster', params: nodeId ? { nodeId } : {} }];
   }
+  if (tp.template === 'D') {
+    // 单椅双场景：要带上原来的附图（第二张整图 + 细节实拍）和要求，才能再走一次双场景版式
+    const attachmentUrls: string[] = Array.isArray(tp.attachmentUrls) ? tp.attachmentUrls : [];
+    return [{
+      label: '再出一版',
+      hint: '换一个场景重出两张画面（约 ￥1）',
+      actionId: 'template_poster',
+      params: { ...(nodeId ? { nodeId } : {}), ...(attachmentUrls.length ? { attachmentUrls } : {}), ...(tp.hint ? { hint: tp.hint } : {}) }
+    }];
+  }
   if (tp.template === 'B') {
     const layout: 'collage4' | 'hero3' = tp.layout === 'hero3' ? 'hero3' : 'collage4';
     const other = layout === 'hero3' ? 'collage4' : 'hero3';
@@ -96,8 +106,8 @@ export function posterPromptTags(tp: any): PosterPromptTag[] {
     tags.push({
       label: concept.functionOpen ? '加入人物（功能位）' : '加入人物',
       text: concept.functionOpen
-        ? '调整这张画面：加入一位模特，半躺在沙发打开的功能位上放松，穿着简洁、姿态自然，不要挡住扶手和沙发轮廓'
-        : '调整这张画面：加入一位模特自然地坐在沙发上，穿着简洁，不要挡住扶手和沙发轮廓'
+        ? '调整这张画面：加入一位模特，半躺在沙发打开的功能位那个座位的正中，双腿放在这个座位的脚托上，穿着简洁、姿态自然；人物身边不放抱枕，不要挡住扶手和沙发轮廓'
+        : '调整这张画面：加入一位模特自然地坐在沙发某一个座位的正中，穿着简洁；人物身边不放抱枕，不要挡住扶手和沙发轮廓'
     });
   } else {
     tags.push({ label: '换一位人物', text: '调整这张画面：把人物换成（写明性别、年龄、穿着和动作），姿态自然，不要挡住扶手' });
@@ -121,4 +131,17 @@ export function posterPromptTags(tp: any): PosterPromptTag[] {
   }
   tags.push({ label: '换细节实拍', text: '底部细节格换成我上传的实拍（画面不变）：图1 放左格、图2 放中格、图3 放右格' });
   return tags;
+}
+
+/** 模板 A 主场景占画布高度的比例（与 server/services/posterTemplate/templateA.ts 的 TEMPLATE_A_HERO_RATIO 一致） */
+export const TEMPLATE_A_HERO_RATIO = 0.765;
+
+/**
+ * 整图修改 4/3 产品海报时，底部细节栏要不要原样保留：改图模型会把细节图和小字一起重画走样。
+ * 要求里明确要改细节栏（细节格、底部、小图、细节文案）时不保留。返回要保留的底部高度比例，不保留返回 undefined。
+ */
+export function bottomStripToKeep(tp: any, instruction: string): number | undefined {
+  if (tp?.template !== 'A') return undefined;
+  if (/细节格|细节栏|细节图|细节小图|底部|小图|细节文案|细节实拍/.test(String(instruction || ''))) return undefined;
+  return 1 - TEMPLATE_A_HERO_RATIO;
 }

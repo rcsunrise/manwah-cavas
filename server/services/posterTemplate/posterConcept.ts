@@ -186,7 +186,15 @@ export interface PosterConcept {
   functionEffects?: FunctionEffect[];
   /** 用户附图的角色，顺序与附图一致 */
   attachmentRoles?: AttachmentRole[];
+  /** 版式：standard = 模板 A；dual = 单椅双场景功能海报（模板 D，见 singleChairPoster.ts） */
+  layout?: PosterLayout;
+  /** dual 版式的第二张整图：用户附图序号（从 1 起），同一款单椅的另一种状态（功能位打开 / 人物使用） */
+  secondProduct?: number;
+  /** 用户要求画在产品上的配件，如“右侧扶手外侧收纳袋里插着一个黑色遥控器”；没有为空串 */
+  productExtras?: string;
 }
+
+export type PosterLayout = 'standard' | 'dual';
 
 /** 同一产品已经出过的海报概念：新概念要避开这些命名、角度、卖点与视觉元素 */
 export interface UsedPosterConcept {
@@ -405,6 +413,23 @@ function functionEffectBlock(input: PosterConceptInput): string {
 `;
 }
 
+/** 单椅 + 第二张整图（功能位打开 / 另一种状态）时改用双场景版式；只有带附图时才可能 */
+function dualLayoutBlock(input: PosterConceptInput): string {
+  if (!(input.attachments || []).length) return '';
+  return `[双场景版式（单椅 + 第二张整图时用）]
+如果产品是单椅（只有一个座位），而且用户附图里有同一款产品的另一张整图、状态和产品图明显不同（功能位打开 / 躺平 / 脚踏伸出），layout 输出 "dual"，secondProduct 填那张附图的序号（从 1 起），它的 attachmentRoles 填 "product"；和产品图同一状态的重复整图不算。其余情况 layout 输出 "standard"，secondProduct 填 0。
+dual 版式（4:3）：左半是产品图的竖幅主场景（不放人物，标题在上方居中，椅子上叠加功能符号）；右侧是取自产品色的深色面板，放第二张整图的同场景画面（用户要求的人物在上面放松地坐或躺）、3 个圆形细节特写和一列功能清单。dual 时：
+- 两张画面是同一个场景：scene 写成能同时容纳两张画面的同一处地方（左边竖幅、右边横幅），高级、电影感、空间纵深，配色与产品色和谐；单椅不配茶几，可以有一块低矮的石台或边几。
+- 命名：用户要求的字数与风格优先（如四字以内、和按摩有关、参考顾家 / 乐至宝的产品命名）；subtitle 改为一句完整的话，10–16 字，句号结尾，如“背部按摩，把休息调回自己的节奏。”。
+- details 正好 3 项，依次是：靠背（含按摩）、扶手与侧面（含收纳袋）、座面（拉点 / 分段，含加热律动）；用户点名了别的部位就按用户的顺序。
+- details 的 title 改为 4–7 字、直接说出部位与设计，如“分段按摩靠背”“弧形扶手与侧袋”“双拉点座面”；desc 写两句，每句 10–15 字、句号结尾：第一句解析造型与工艺（缝线、包覆、拉点、弧度、收边），第二句写功能或使用时的注意点（如“背内滚轮揉按，作用区见透视。”“侧袋收纳遥控器，坐着也能随手取用。”）；只写图里看得见的，不编参数。
+- 带遥控器等配件的部位（如侧袋里的遥控器）photo 填 0：细节要从主场景里裁，实拍里没有这个配件。
+- person 写的是第二张画面里的人物。
+- productExtras：用户要求画在产品上的配件，写清位置和样子（如“右侧扶手外侧收纳袋里插着一个黑色遥控器，露出上半截”）；没有就输出空字符串。
+- functionEffects 的 label（2–6 字）和 desc（6–12 字）会作为右下角功能清单的文字（配图标），要像产品文案，如“座面加热 / 暖意来自坐面接触区”“座底律动 / 坐垫下方传来轻振”。
+`;
+}
+
 function pillowConceptRule(input: PosterConceptInput): string {
   if (wantsPillow(input.hint)) return PILLOW_RULE;
   if (isSingleSeatDna(input.dna)) return `${NO_PILLOW_RULE}props 和 scene 里都不要写抱枕，singleSeat 输出 true。`;
@@ -449,7 +474,7 @@ ${input.planContext ? `\n[已有企划参考]\n${input.planContext}\n` : ''}${hi
 6. 画面分三层：前景（地面、地毯边缘或道具，可有少量虚化的植物、水面、沙砾）、中景（沙发）、远景（标志性主体与风景）。可以大胆、可以超现实，但光影和材质要像真实摄影。
 7. 标题压在画面一侧的上方：那里是天空、远景或主体的大曲面，明暗均匀、没有密集的小物件即可，不要画成一面空墙。
 
-${functionEffectBlock(input)}[细节 ${clampDetailCount(input.detailCount)} 格]
+${functionEffectBlock(input)}${dualLayoutBlock(input)}[细节 ${clampDetailCount(input.detailCount)} 格]
 details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不重复。
 只能选产品上真实存在、图里看得见的部位（通常是扶手、靠背、沙发脚，也可以是侧面分割、金属饰条等），不要编造功能、参数、检测或材质承诺。
 扶手一定要完整展示：locate 写成“整只扶手（从扶手顶面到落地处、从前端到与靠背相接处）”，不要只框扶手的一部分。
@@ -475,6 +500,9 @@ details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不�
   "lighting": "时间与光线，20–50 字：时刻、主光方向、光效",
   "props": "道具呼应，30–70 字：边几或茶几（形状与材质）、摆件、地毯或地面、一对同款抱枕的颜色与图案（颜色要和沙发明显区分；单椅不写抱枕）",
   "functionEffects": [${wantsFunctionEffects(input.hint) ? '{"kind": "massage", "label": "柔性按摩", "desc": "双球上下揉按", "locate": "沙发靠背中部（人物背后）"}' : ''}],
+  "layout": "standard 或 dual（见双场景版式；没有附图一律 standard）",
+  "secondProduct": 0,
+  "productExtras": "",
   "singleSeat": "产品是不是单椅（只有一个座位，如单人沙发、功能单椅、休闲椅），true 或 false",
   "scene": "把上面五项连成一段完整的画面描述，180–300 字，给摄影师看。不要描述沙发本身的造型（以产品图为准），不要出现任何文字或标牌。",
   "tableStyle": "从茶几候选或茶几目录里挑中的 id（没有候选时输出空字符串）",
@@ -596,7 +624,7 @@ export function fitDetailCount(concept: PosterConcept, count: number): void {
 export function wantsPerson(hint: string | undefined): boolean {
   if (!hint) return false;
   const text = hint.replace(/(不要|不需要|不用|去掉|去除|删掉|无|没有|别)(出现)?(任何)?(人物|模特|真人|人像|人)/g, '');
-  return /人物|模特|真人|人像|有人|一位|一个人|男士|女士|女性|男性|小孩|孩子|一家/.test(text);
+  return /人物|模特|真人|人像|有人|一位|一个人|男士|女士|女性|男性|女生|男生|女孩|男孩|小孩|孩子|一家/.test(text);
 }
 
 /** GB2312 收录的 6763 个规范汉字；海报文案里出现这之外的汉字（繁体、生僻字）基本是模型吐出的乱码 */
@@ -650,7 +678,8 @@ export function sanitizeConcept(raw: any): PosterConcept {
 
   return {
     name: cut(rejectGarbled(raw?.name), 4, '舒境'),
-    subtitle: cutAtPunctuation(rejectGarbled(raw?.subtitle), 13, ''),
+    // dual 版式的副标题是一整句（如“背部按摩，把休息调回自己的节奏。”）
+    subtitle: cutAtPunctuation(rejectGarbled(raw?.subtitle), raw?.layout === 'dual' ? 18 : 13, ''),
     inspiration: cutAtPunctuation(rejectGarbled(raw?.inspiration), 32, ''),
     idea: cut(raw?.idea, 60, ''),
     scene: cut(raw?.scene, 520, '现代简约客厅，大面积落地窗引入柔和自然光，浅色石材圆几与羊毛地毯，一对同款抱枕，整体色调温润干净。'),
@@ -676,6 +705,9 @@ export function sanitizeConcept(raw: any): PosterConcept {
     singleSeat: raw?.singleSeat === true || raw?.singleSeat === 'true',
     functionEffects: sanitizeFunctionEffects(raw?.functionEffects),
     ...(raw?.pillows === false || raw?.pillows === 'false' ? { pillows: false } : raw?.pillows === true || raw?.pillows === 'true' ? { pillows: true } : {}),
+    layout: raw?.layout === 'dual' ? 'dual' : 'standard',
+    ...(Number.isInteger(Number(raw?.secondProduct)) && Number(raw?.secondProduct) > 0 && Number(raw?.secondProduct) <= 10 ? { secondProduct: Number(raw.secondProduct) } : {}),
+    productExtras: cut(raw?.productExtras, 60, ''),
     attachmentRoles: Array.isArray(raw?.attachmentRoles)
       ? raw.attachmentRoles.slice(0, 10).map((r: any): AttachmentRole => (r === 'detail' || r === 'product' || r === 'scene' ? r : 'ignore'))
       : []
@@ -782,12 +814,14 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
       concept.scene = stripPillowMentions(concept.scene);
       concept.props = stripPillowMentions(concept.props);
     }
-    fitDetailCount(concept, clampDetailCount(input.detailCount));
+    applyDualLayout(concept, (input.attachments || []).map(a => Boolean(a?.data)));
+    fitDetailCount(concept, concept.layout === 'dual' ? 3 : clampDetailCount(input.detailCount));
     applyFixedCopy(concept, input.fixedCopy, input.detailPhotoCount || 0);
     // 模型挑的款式必须在候选里；没挑或挑了别的，按第一个候选
     concept.tableStyle = tableCatalog
       ? pickCatalogTable(tableCatalog.items, concept.tableStyle, used.map(u => u.tableStyle))
       : tableStyle?.id || (tableCandidates?.some(c => c.id === concept!.tableStyle) ? concept.tableStyle : tableCandidates?.[0]?.id);
+    if (concept.layout === 'dual') concept.tableStyle = undefined;
     // 名字是用户录入的：撞名也照用，不重新构思
     const clash = input.fixedCopy?.name ? undefined : avoid.find(u => namesCollide(u.name, concept!.name));
     if (!clash) return concept;
@@ -798,6 +832,30 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
   throw new Error(`POSTER_CONCEPT_FAILED: ${lastErr?.message || '模型未返回可用结果'}`);
 }
 
+/**
+ * dual 版式只在“单椅 + 第二张整图确实存在”时成立；否则退回 standard。
+ * 成立时：细节固定 3 格，第二张整图不当细节格用，不配茶几（单椅双场景版式没有茶几位）。
+ * attachmentsPresent[i] 表示第 i+1 张附图读到了。
+ */
+export function applyDualLayout(concept: PosterConcept, attachmentsPresent: boolean[]): void {
+  const sp = concept.secondProduct || 0;
+  const ok =
+    concept.layout === 'dual' &&
+    Boolean(concept.singleSeat) &&
+    sp >= 1 &&
+    sp <= attachmentsPresent.length &&
+    attachmentsPresent[sp - 1] &&
+    (concept.attachmentRoles?.[sp - 1] ?? 'product') !== 'scene';
+  if (!ok) {
+    concept.layout = 'standard';
+    delete concept.secondProduct;
+    return;
+  }
+  concept.layout = 'dual';
+  if (concept.attachmentRoles) concept.attachmentRoles[sp - 1] = 'product';
+  for (const d of concept.details) if (d.photo === sp) delete d.photo;
+}
+
 /** 模型挑的茶几必须在系列素材库里；没挑或挑错，随机给一款这款产品没用过的 */
 export function pickCatalogTable(items: CatalogCoffeeTable[], chosen: unknown, usedIds: Array<string | undefined> = [], random: () => number = Math.random): string | undefined {
   if (typeof chosen === 'string' && items.some(i => i.id === chosen)) return chosen;
@@ -805,6 +863,29 @@ export function pickCatalogTable(items: CatalogCoffeeTable[], chosen: unknown, u
   const pool = items.filter(i => !used.has(i.id));
   const from = pool.length ? pool : items;
   return from.length ? from[Math.floor(random() * from.length)].id : undefined;
+}
+
+/**
+ * 模板 D 三个圆形细节的位置是固定的：上 = 靠背（配按摩机芯示意），中 = 扶手 / 侧面，下 = 座面。
+ * 模型给的顺序不一定对，按 key 和标题里的部位词重排；认不出的按原顺序补空位。
+ */
+export function orderDualDetails<T extends { key: string; title: string; locate?: string }>(details: T[]): T[] {
+  const slotOf = (d: T): number => {
+    const k = d.key.toLowerCase();
+    const t = `${d.title}`;
+    if (/back/.test(k) || /靠背|背部|背靠|按摩/.test(t)) return 0;
+    if (/arm|side|pocket/.test(k) || /扶手|侧袋|侧面|收纳/.test(t)) return 1;
+    if (/seat|cushion/.test(k) || /座面|座位|坐垫|座包|拉点/.test(t)) return 2;
+    return -1;
+  };
+  const slots: Array<T | undefined> = [undefined, undefined, undefined];
+  const rest: T[] = [];
+  for (const d of details.slice(0, 3)) {
+    const s = slotOf(d);
+    if (s >= 0 && !slots[s]) slots[s] = d;
+    else rest.push(d);
+  }
+  return slots.map(d => d || rest.shift()).filter((d): d is T => Boolean(d));
 }
 
 /** 模板 A 主场景的出图提示词：只画主场景，给标题留白，不画文字和细节小窗 */
@@ -892,4 +973,69 @@ ${
       ? '除沙发上原有的包装标识外，画面里不要出现任何文字、字母、数字、Logo、水印；'
       : '画面里不要出现任何文字、字母、数字、Logo、水印；'
   }不要拼图、分格、画中画、细节小窗或边框，只要一张完整的场景照片。`;
+}
+
+/**
+ * 模板 D（单椅双场景）出图提示词。
+ *   main：左侧竖幅 2:3 主场景，产品图原样（功能位状态不变），没有人物，上方留标题位；
+ *   second：右侧横幅 4:3，同一场景，第二张整图的状态，用户要求的人物在上面放松。
+ * 两张都不画透视、按摩球、符号和文字——这些在排版时用矢量叠加。
+ */
+export function buildSingleChairHeroPrompt(
+  concept: PosterConcept,
+  shot: 'main' | 'second',
+  dna?: any,
+  opts: { detailPhotos?: number } = {}
+): string {
+  const scene = stripPillowMentions(stripEffectMentions(concept.scene));
+  const props = stripPillowMentions(stripEffectMentions(concept.props));
+  const sceneLines = [
+    concept.signature ? `标志性主体：${concept.signature}` : '',
+    concept.vista ? `远景：${concept.vista}` : '',
+    concept.palette ? `配色：${concept.palette}` : '',
+    concept.lighting ? `光线：${concept.lighting}` : '',
+    props ? `道具：${props}` : ''
+  ].filter(Boolean);
+  const dnaLines: string[] = [];
+  if (dna?.primaryColor) dnaLines.push(`主色：${dna.primaryColor}`);
+  if (Array.isArray(dna?.materials) && dna.materials.length) dnaLines.push(`材质：${dna.materials.join('、')}`);
+  const extras = concept.productExtras ? `
+[产品上的配件] ${concept.productExtras}。配件造型简洁真实、比例正确，只露出该露的部分，不要改变扶手和收纳袋的形状。` : '';
+  const person = stripEffectMentions(concept.person || '');
+
+  const composition =
+    shot === 'main'
+      ? `[构图]
+竖幅 2:3，约 35mm 镜头、机位略低，三分之四侧前方视角。椅子是画面唯一主角，完整入画不裁切，水平居中，宽度约占画面的 70%–80%；椅子顶部在画面高度的 36%–40% 处，底部在 88%–92% 处。
+画面上方约 35% 是天空、远景或空间的大曲面，明暗均匀、干净，后期要在这里居中排标题，不放植物、灯具和密集的小物件。
+产品图的功能位状态原样保持（产品图是收起的就收起）。画面里不要出现人物。`
+      : `[构图]
+横幅 4:3，三分之四侧前方视角，椅子完整入画、位于画面中部略偏右，宽度约占画面 55%–65%，四周留出场景。
+这一张和另一张主场景是同一个地方、同一时刻的光线与配色（标为“场景参考”的图就是主场景，空间、地面、远景、光线、色调照着它，换一个机位）。
+椅子保持产品图里的状态（功能位打开 / 脚踏伸出就照样打开）。
+${person ? `[人物] ${person}。人物比例真实、姿态放松，自然靠在靠背上、双腿放在伸出的脚踏上，表情惬意；人物不要挡住扶手外侧和椅子的整体轮廓。` : '画面里不要出现人物。'}`;
+
+  return `高端家具品牌功能单椅的商业海报场景摄影，主题「${concept.name}」：${concept.idea}
+${
+    opts.detailPhotos
+      ? `
+[产品细节实拍]
+标为“材质参考”的 ${opts.detailPhotos} 张图是这款单椅的局部实拍或另一状态：造型、缝线、拉点、面料纹理和颜色按它们还原。实拍里的背景、地面不要画进来。
+`
+      : ''
+  }
+[场景]
+${scene}
+${sceneLines.length ? sceneLines.join('\n') + '\n' : ''}
+电影级的高级场景：开阔、有纵深和空气感，前景 / 中景（椅子）/ 远景三层分明；整体明亮通透，主光有方向，照亮椅子，带柔和轮廓光；色彩和谐，和产品色呼应。不要封闭小房间或普通客厅。
+
+${composition}${extras}
+
+[产品一致性，最重要]
+椅子必须与标为“主产品”的图完全一致：靠背分段、侧翼、扶手弧度、侧面收纳袋、座面纵缝与拉点、底座都不能改；面料纱线颗粒清楚，颜色不偏不灰。
+${dnaLines.length ? dnaLines.join('\n') + '\n' : ''}${NO_PILLOW_RULE}
+[功能示意不要画] 按摩透视、按摩球、热浪、波纹、箭头、图标会在后期用矢量叠加：画面里一律不要画，也不要把椅子画成剖面或半透明。
+
+[禁止]
+画面里不要出现任何文字、字母、数字、Logo、水印；不要拼图、分格、画中画或边框，只要一张完整的场景照片。`;
 }

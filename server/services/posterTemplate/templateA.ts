@@ -44,6 +44,22 @@ export function detailStripGeometry(count: number, S = 1) {
   return { n, padX, padY, innerPad, imgW, imgH, stacked: true };
 }
 
+/**
+ * 每一格细节图在整张海报上的像素位置（与 composeTemplateA 的排版一致）。
+ * 只改文案时用它从现有海报上原样取回细节图，不再从主场景重裁。
+ */
+export function detailImageRects(count: number, S = 1): Array<{ left: number; top: number; width: number; height: number }> {
+  const g = detailStripGeometry(count, S);
+  const W = TEMPLATE_A_SIZE.width * S;
+  const stripTop = Math.round(TEMPLATE_A_SIZE.height * S * TEMPLATE_A_HERO_RATIO);
+  const cellW = (W - g.padX * 2) / Math.max(1, g.n);
+  return Array.from({ length: g.n }, (_, i) => {
+    const cellX = Math.round(g.padX + i * cellW);
+    const left = g.stacked ? Math.round(cellX + (cellW - g.imgW) / 2) : cellX + g.innerPad;
+    return { left, top: stripTop + g.padY, width: g.imgW, height: g.imgH };
+  });
+}
+
 /** 按细节格数取裁切宽高比 */
 export function templateADetailAspect(count: number): number {
   const g = detailStripGeometry(count, 1);

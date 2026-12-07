@@ -5,6 +5,8 @@ import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX } from '../types/cre
 import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget } from '../utils/textilePalette';
 import { compressImageForUpload } from '../utils/imageCompress';
 import { buildFixedPosterCopy } from '../utils/posterCopy';
+import { locateDetailTextEdits, locateTextEditTarget } from '../utils/posterTextLocate';
+import { bottomStripToKeep } from '../utils/posterRegen';
 import { AgentMessage, SceneQueueItem, GenerationBatch, SaveStatus, ViewportState, AgentConversationRecord, AgentChatMessageRecord, AgentContextSnapshot, AgentErrorCode, CanvasTextLayer, AgentSuggestion, AgentTaskCard, AgentPlanCard, AgentLocateTarget, AgentVideoCard, AgentImageCard, AgentActionParams } from '../types/creativeCanvas';
 import { assetQueueManager, QueueStats } from '../services/assetQueueService';
 import { confirmDialog } from '../utils/confirmDialog';
@@ -2088,16 +2090,22 @@ export function useCreativeCanvasWorkspace(
       .slice(0, 6);
     if (edits.length === 0) return;
     const currentNodes = nodesRef.current;
-    const hasImage = (n: Node | undefined) => typeof (n?.data as any)?.imageUrl === 'string' && Boolean((n?.data as any)?.imageUrl);
-    // 目标图：显式指定 → 当前选中 → 最近一张带文字的生成图 → 最近一张生成图 → 画布上任意一张图（如产品主图）
-    const target =
-      currentNodes.find(n => n.id === params.nodeId && hasImage(n)) ||
-      currentNodes.find(n => n.id === selectedNodeId && hasImage(n)) ||
-      [...currentNodes].reverse().find(n => n.type === 'generatedImageNode' && (n.data as any)?.withText && hasImage(n)) ||
-      [...currentNodes].reverse().find(n => n.type === 'generatedImageNode' && hasImage(n)) ||
-      [...currentNodes].reverse().find(n => hasImage(n));
+    const preferredIds = [params.nodeId, selectedNodeId, ...lastPointedNodeIdsRef.current];
+    // 4/3 海报底部细节格的字是程序排上去的：原文能在某张海报的细节格里找到，就改走重新排版（不生图、不扣点），
+    // 不用 OCR 局部重绘（2026-12-06 云端：没带节点 id，改字落到最新的「听竹」上，找不到原文而失败）
+    const detailHit = locateDetailTextEdits(currentNodes, edits, preferredIds);
+    if (detailHit) {
+      await handleSwapTemplateDetails({ nodeId: detailHit.nodeId, detailTexts: detailHit.texts } as AgentActionParams);
+      return;
+    }
+    // 目标图：按原文在海报文字里找 → 明确指定 / 选中 / 最近 @ 的图；都没有就请用户指定，不再默认改最新一张
+    const target = locateTextEditTarget(currentNodes, edits, preferredIds) as Node | null;
     if (!target) {
-      addAgentMessage('画布上没有找到可以改字的图片。请先选中或 @ 引用一张带文字的海报。');
+      addAgentMessage(
+        edits.some(e => e.oldText)
+          ? `没在画布的海报里找到「${edits.find(e => e.oldText)?.oldText}」这句文字。请 @ 要改的那张海报或在画布上选中它，再说一次要改的内容。`
+          : '不确定要改哪张图的文字。请 @ 要改的那张海报或在画布上选中它，再说一次要改的内容。'
+      );
       return;
     }
     const targetTitle = (target.data as any)?.title || (target.data as any)?.screenTitle || '目标图片';
@@ -2218,18 +2226,41 @@ export function useCreativeCanvasWorkspace(
     const taskId = addAgentMessage('', {
       taskCard: { title: `修改画面：${instruction.slice(0, 24)}${instruction.length > 24 ? '…' : ''}`, status: 'running', detail: `${targetTitle} · 产品保持不变，约 1 分钟` }
     });
+    // 4/3 海报：底部细节栏原样保留，只改上方画面
+    const keepBottomRatio = bottomStripToKeep((target.data as any)?.templatePoster, instruction);
     try {
-      const authHeaders = await getAuthHeaders();
-      const res = await fetch('/api/image-text-edit/instruction', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ imageUrl: (target.data as any).imageUrl, instruction })
-      });
-      const json = await parseJsonResponse<{ success?: boolean; data?: any; error?: string }>(res);
-      if (!res.ok || !json.success || !json.data) throw new Error(json.error || `修改失败 (HTTP ${res.status})`);
-      const result = json.data;
+      const requestEdit = async (fixIssues?: string[]) => {
+        const authHeaders = await getAuthHeaders();
+        const res = await fetch('/api/image-text-edit/instruction', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ imageUrl: (target.data as any).imageUrl, instruction, ...(fixIssues?.length ? { fixIssues } : {}), ...(keepBottomRatio ? { keepBottomRatio } : {}) })
+        });
+        const json = await parseJsonResponse<{ success?: boolean; data?: any; error?: string }>(res);
+        if (!res.ok || !json.success || !json.data) throw new Error(json.error || `修改失败 (HTTP ${res.status})`);
+        return json.data;
+      };
+      let result = await requestEdit();
+      // 人物复核不合格：另发一次请求重出（同一请求里再出一张会超过 Cloud Run 300 秒），带上问题让模型改正；
+      // 重出失败或问题没变少，就用第一版
+      const firstIssues: string[] = result.personReview?.checked ? result.personReview.issues || [] : [];
+      if (firstIssues.length) {
+        finishTaskCard(taskId, 'running', `${targetTitle} · 复核发现：${firstIssues.join('、')}，自动重出一次（再扣一次出图点数）`);
+        try {
+          const retry = await requestEdit(firstIssues);
+          const retryIssues: string[] | null = retry.personReview?.checked ? retry.personReview.issues || [] : null;
+          if (retryIssues === null || retryIssues.length <= firstIssues.length) result = retry;
+          else result = { ...result, personReview: { ...result.personReview, retried: true } };
+        } catch (retryErr: any) {
+          console.warn('[handleEditImage] 人物复核后重出失败，用第一版:', retryErr?.message || retryErr);
+          result = { ...result, personReview: { ...result.personReview, retryFailed: true } };
+        }
+      }
       const newNodeId = `image-edit-${Date.now()}`;
       const sourceWidth = Number((target as any).width || (target.style as any)?.width || 380);
+      // 重出后仍复核不合格：在节点标题上直接标出来，不能只写在对话里让人漏看
+      const finalIssues: string[] = result.personReview?.checked ? result.personReview.issues || [] : [];
+      const failMark = finalIssues.length ? `（复核未通过：${finalIssues.join('、')}）` : '';
       setNodes(prev => [
         ...prev.map(n => ({ ...n, selected: false })),
         {
@@ -2241,7 +2272,10 @@ export function useCreativeCanvasWorkspace(
             ...(target.data as any),
             imageUrl: result.imageUrl,
             rawImageUrl: result.imageUrl,
-            title: `${targetTitle} · 修改`,
+            title: `${targetTitle} · 修改${failMark}`,
+            // 节点卡片上显示的是 screenTitle，标记也要写进去才看得见
+            ...(failMark ? { screenTitle: `${String((target.data as any).screenTitle || targetTitle).replace(/（复核未通过：[^）]*）/g, '')}${failMark}` } : {}),
+            personReviewIssues: finalIssues.length ? finalIssues : undefined,
             editedFrom: target.id,
             editInstruction: instruction,
             model: result.model
@@ -2261,7 +2295,18 @@ export function useCreativeCanvasWorkspace(
         }
       ]);
       hasUserMutationRef.current = true;
-      finishTaskCard(taskId, 'done', `已按要求修改 · ${result.model}`, { nodeId: newNodeId });
+      // 涉及人物的修改，服务端会复核多余的手、人物旁的抱枕、坐在拼缝上；不合格会自动重出一次
+      const review = result.personReview as { checked: boolean; retried: boolean; retryFailed?: boolean; issues: string[] } | undefined;
+      const reviewNote = !review
+        ? ''
+        : !review.checked
+          ? ' · 人物复核未完成，请人工检查手和抱枕'
+          : review.issues.length
+            ? ` · 复核仍有问题：${review.issues.join('、')}${review.retryFailed ? '（自动重出没成功）' : review.retried ? '（已自动重出一次）' : ''}，建议再次生成`
+            : review.retried
+              ? ' · 人物复核：首版不合格，已自动重出并通过'
+              : ' · 人物复核通过';
+      finishTaskCard(taskId, 'done', `已按要求修改 · ${result.model}${reviewNote}`, { nodeId: newNodeId });
       postImageResultToChat({
         imageUrl: result.imageUrl,
         title: `${targetTitle} · 修改`,
@@ -2269,7 +2314,7 @@ export function useCreativeCanvasWorkspace(
         sceneIndex: (target.data as any)?.sceneIndex,
         withText: Boolean((target.data as any)?.withText),
         source: 'instruction_edit',
-        detail: `修改要求：${instruction}`
+        detail: `修改要求：${instruction}${reviewNote ? `\n${reviewNote.replace(/^ · /, '')}` : ''}`
       });
     } catch (err: any) {
       finishTaskCard(taskId, 'failed', err?.message || '修改失败');
@@ -3413,7 +3458,8 @@ export function useCreativeCanvasWorkspace(
     const detailSlots = Array.isArray((productNode?.data as any)?.detailImages) ? ((productNode!.data as any).detailImages as Array<string | null>) : [];
     const detailPhotos = detailSlots.filter((u): u is string => typeof u === 'string' && /^(https?:|data:)/.test(u)).slice(0, DETAIL_SLOTS_MAX);
     const detailCount = Math.min(DETAIL_SLOTS_MAX, Math.max(DETAIL_SLOTS_MIN, detailSlots.length, detailPhotos.length));
-    const attachments = [...detailPhotos, ...(params?.attachmentUrls || []).slice(0, 4)];
+    // 单椅双场景版式要第二张整图 + 3 张细节实拍，对话附图放宽到 6 张
+    const attachments = [...detailPhotos, ...(params?.attachmentUrls || []).slice(0, 6)];
     const fixedCopy = buildFixedPosterCopy((productNode?.data as any)?.posterCopy, detailSlots);
     // 产品节点选了茶几配套系列：服务端从这个系列的真实茶几里按款式挑一款画进主场景
     const tableSeries = String((productNode?.data as any)?.coffeeTableSeries || '');
@@ -3457,6 +3503,88 @@ export function useCreativeCanvasWorkspace(
         ...(fixedCopy ? { fixedCopy } : {}),
         ...(tableSeries ? { tableSeries } : {})
       });
+      const secondImage = concept.layout === 'dual' && concept.secondProduct ? attachments[concept.secondProduct - 1] : undefined;
+      if (secondImage) {
+        // 单椅 + 第二张整图：模板 D 双场景功能海报，出两张图（主场景竖幅 + 同场景第二张，各 5000 点）
+        finishTaskCard(taskId, 'running', `2/4 「${concept.name}」：单椅双场景功能海报，生成左侧主场景（共出 2 张图，约 10000 点）…`);
+        const heroD = (body: any) => postJson('/api/poster-templates/template-d/hero', {
+          concept, productImage, attachments, dna,
+          model: selectedModel || undefined,
+          resolution: templateA4K ? '4K' : (selectedResolution || '2K'),
+          ...body
+        });
+        const mainHero = await heroD({ shot: 'main' });
+        const mainUrl = await storeImage(mainHero.imageDataUrl);
+        finishTaskCard(taskId, 'running', `3/4 「${concept.name}」：按同一场景生成第二张画面（${concept.person ? '人物放松使用' : '功能位状态'}）…`);
+        const secondHero = await heroD({ shot: 'second', secondImage, mainHeroImage: mainUrl });
+        const secondUrl = await storeImage(secondHero.imageDataUrl);
+        finishTaskCard(taskId, 'running', `4/4 「${concept.name}」：定位部位，排版细节解析与功能符号…`);
+        const composedD = await postJson('/api/poster-templates/template-d/compose', {
+          mainHeroImage: mainUrl, secondHeroImage: secondUrl, concept, attachments, outputScale: templateA4K ? 2 : 1
+        });
+        const posterUrlD = await storeImage(composedD.imageDataUrl);
+        const nodeIdD = `template-poster-d-${Date.now()}`;
+        const basePosD = productNode?.position || { x: 100, y: 100 };
+        setNodes(prev => [...prev, {
+          id: nodeIdD,
+          type: 'generatedImageNode',
+          position: findFreePosterSlot(prev, { x: basePosD.x + 460, y: basePosD.y }),
+          data: {
+            sceneIndex: params?.screenIndex || 0,
+            screenTitle: concept.name,
+            coreSellingPoint: concept.subtitle,
+            themeTitle: concept.idea,
+            withText: true,
+            imageUrl: posterUrlD,
+            rawImageUrl: posterUrlD,
+            heroImageUrl: mainUrl,
+            secondHeroImageUrl: secondUrl,
+            dimensions: `${composedD.width}x${composedD.height}`,
+            aspectRatio: '4:3',
+            model: secondHero.model,
+            generatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            generationDurationMs: Date.now() - taskStartedAt,
+            version: 1,
+            reviewStatus: 'pendingReview',
+            prompt: mainHero.prompt,
+            templatePoster: {
+              template: 'D',
+              productNodeId: productKey,
+              concept,
+              details: composedD.details,
+              layout: composedD.layout,
+              attachmentUrls: attachments,
+              ...(params?.hint ? { hint: params.hint } : {})
+            }
+          }
+        } as Node]);
+        if (productNode) {
+          setEdges(prev => [...prev, {
+            id: `edge-template-poster-${nodeIdD}`,
+            source: productNode.id,
+            target: nodeIdD,
+            sourceHandle: 'source',
+            targetHandle: 'target',
+            label: '单椅功能海报',
+            labelStyle: { fill: '#B28C5A', fontSize: 10, fontWeight: 700 },
+            labelBgStyle: { fill: '#FAF6EF', rx: 4, ry: 4 },
+            style: { stroke: '#B28C5A', strokeWidth: 2 }
+          }]);
+        }
+        const fb = [mainHero, secondHero].find(h => h.fallbackFrom);
+        const fbNote = fb ? `\n（${String(fb.fallbackFrom).replace(/^openai\//, '')} 超时被上游断开，已自动改用 ${String(fb.model).replace(/^openai\//, '')} 出图）` : '';
+        const warnsD: string[] = Array.isArray(composedD.warnings) ? composedD.warnings : [];
+        finishTaskCard(taskId, 'done', (warnsD.length ? `已完成，${warnsD.join('；')}` : '已完成，单椅双场景功能海报已加入画布') + fbNote, { nodeId: nodeIdD });
+        postImageResultToChat({
+          imageUrl: posterUrlD,
+          title: `单椅功能海报 · ${concept.name}`,
+          nodeId: nodeIdD,
+          withText: true,
+          source: 'poster',
+          detail: concept.subtitle || ''
+        });
+        return true;
+      }
       const tableNote = table?.name ? `\n搭配茶几：${table.seriesLabel || ''}配套 · ${table.name}` : '';
       finishTaskCard(taskId, 'running', `2/3 「${concept.name}」：${concept.idea || concept.subtitle}${tableNote}\n正在生成主场景底图（约 1–3 分钟）…`);
 
@@ -3904,9 +4032,17 @@ export function useCreativeCanvasWorkspace(
       pick(params?.nodeId) ||
       pick(selectedNodeId) ||
       lastPointedNodeIdsRef.current.map(pick).find(Boolean) ||
-      posters.filter(n => (n.data as any)?.conversationId === currentConversationRef.current?.id).slice(-1)[0];
+      // 没指定时只在“当前对话里只有这一张”的情况下默认用它；不跨对话猜，免得改到别的海报上
+      (() => {
+        const own = posters.filter(n => (n.data as any)?.conversationId === currentConversationRef.current?.id);
+        return own.length === 1 ? own[0] : undefined;
+      })();
     if (!target) {
-      addAgentMessage('没找到要换细节的 4/3 产品海报，请 @ 那张海报或在画布上选中它再试。');
+      addAgentMessage(
+        params?.nodeId
+          ? '画布上没找到要换细节的那张 4/3 产品海报（可能已被删除），请 @ 那张海报或在画布上选中它再试。'
+          : '不确定要换哪张 4/3 产品海报的细节，请 @ 那张海报或在画布上选中它再试。'
+      );
       return false;
     }
     const photos = (params?.attachmentUrls || []).slice(0, 4);
