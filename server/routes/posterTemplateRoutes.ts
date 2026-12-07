@@ -972,10 +972,10 @@ router.post('/textile/mood', async (req: AuthenticatedRequest, res: Response) =>
 
 router.post('/textile/compose', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { mainImage, heroImages, swatchImages, moodImages, layout, name, description, code, bgColor, outputScale, moodVariant, moodStyle, cutoutImage } = req.body || {};
+    const { mainImage, heroImages, swatchImages, moodImages, layout, name, description, code, bgColor, outputScale, moodVariant, moodStyle, cutoutImage, mainInSwatches } = req.body || {};
     const main = await loadImage(mainImage, '主面料图');
     const heroAlternatives = await Promise.all((Array.isArray(heroImages) ? heroImages.slice(0, 3) : []).map((u: unknown, i: number) => loadImage(u, `同色面料图${i + 1}`)));
-    const swatchList: unknown[] = Array.isArray(swatchImages) ? swatchImages.slice(0, TEXTILE_MAX_SWATCHES - 1) : [];
+    const swatchList: unknown[] = Array.isArray(swatchImages) ? swatchImages.slice(0, mainInSwatches === false ? TEXTILE_MAX_SWATCHES : TEXTILE_MAX_SWATCHES - 1) : [];
     const moodList: unknown[] = Array.isArray(moodImages) ? moodImages.slice(0, 4) : [];
     const swatches = await Promise.all(swatchList.map((u, i) => loadImage(u, `配色面料${i + 1}`)));
     const moods = await Promise.all(moodList.filter(isAllowedImageSource).map((u, i) => loadImage(u, `氛围图${i + 1}`)));
@@ -1003,6 +1003,7 @@ router.post('/textile/compose', async (req: AuthenticatedRequest, res: Response)
       main,
       heroAlternatives,
       swatches,
+      mainInSwatches: mainInSwatches !== false,
       moods,
       moodPersons,
       name: typeof name === 'string' ? name.slice(0, 12) : '',

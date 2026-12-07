@@ -4232,7 +4232,7 @@ export function useCreativeCanvasWorkspace(
     for (const a of localAssetService.getAssets()) {
       if (a.type !== 'image' || a.id === main.id || excludeIds.includes(a.id) || !a.colorHex) continue; // 只看已算过颜色的（配色时已读过同目录）
       const d = deltaE(mainHex, a.colorHex);
-      if (d < 14) scored.push({ a, d });
+      if (d < 8) scored.push({ a, d }); // 只要同一块面料的另一张照片；放宽到 14 时会把别的浅色面料当成大图
     }
     return scored.sort((x, y) => x.d - y.d).slice(0, 2).map(s => s.a);
   };
@@ -4299,12 +4299,16 @@ export function useCreativeCanvasWorkspace(
     setTemplatePosterRunningIds(Array.from(templatePosterRunningRef.current));
     const fabricNodeId = upsertFabricMainNode(main.id, main.name, main.previewUrl, 'running');
     const taskStartedAt = Date.now();
-    const taskId = addAgentMessage('', { taskCard: { title: `面料色卡海报 · ${main.name}`, status: 'running', detail: '1/4 读取面料颜色并挑选配色…' } });
+    // 自选副面料：主面料只做右侧大图，色卡就是选的副面料，不再读颜色自动配色，也不拿别的照片顶替大图
+    const manualSwatches = Boolean(params?.textileSwatches?.length);
+    const taskId = addAgentMessage('', {
+      taskCard: { title: `面料色卡海报 · ${main.name}`, status: 'running', detail: manualSwatches ? `1/4 按你选的 ${params!.textileSwatches!.length} 块副面料取图…` : '1/4 读取面料颜色并挑选配色…' }
+    });
     try {
       const swatchAssets = await pickTextileSwatches(main, params, params?.textileSwatchCount || 6, (done, total) =>
         finishTaskCard(taskId, 'running', `1/4 读取面料颜色并挑选配色… ${done}/${total}`)
       );
-      const heroAssets = await pickHeroAlternatives(main, swatchAssets.map(a => a.id));
+      const heroAssets = manualSwatches ? [] : await pickHeroAlternatives(main, swatchAssets.map(a => a.id));
       finishTaskCard(taskId, 'running', `2/4 读取 ${swatchAssets.length + 1 + heroAssets.length} 张面料原图并构思名称与说明…`);
       const [mainData, ...restData] = await Promise.all([
         localAssetService.getImageDataUrl(textileSource(main), 4800, 0.9),
@@ -4361,6 +4365,7 @@ export function useCreativeCanvasWorkspace(
         mainImage: mainData,
         heroImages: heroSrc,
         swatchImages: swatchSrc,
+        mainInSwatches: !manualSwatches,
         moodImages: moodUrls,
         layout,
         name,
@@ -4416,6 +4421,7 @@ export function useCreativeCanvasWorkspace(
               heroImages: heroUrls,
               swatchNames: swatchAssets.map(a => a.name),
               swatchImages: swatchUrls,
+              mainInSwatches: !manualSwatches,
               moods: moodUrls,
               moodVariant: params?.textileMoodVariant ?? 0,
               moodStyle: params?.textileMoodStyle ?? 'collage',
@@ -4438,7 +4444,7 @@ export function useCreativeCanvasWorkspace(
         nodeId: resultNodeId,
         withText: true,
         source: 'poster',
-        detail: `${layout === 'hex' ? '六边形版' : layout === 'circle' ? '圆形版' : '斜切版'} · 主面料 ${main.name} · ${swatchAssets.length + 1} 块色卡 / 想换版式、改名称说明、换底色直接告诉我`
+        detail: `${layout === 'hex' ? '六边形版' : layout === 'circle' ? '圆形版' : '斜切版'} · 主面料 ${main.name} · ${manualSwatches ? `${swatchAssets.length} 块副面料色卡` : `${swatchAssets.length + 1} 块色卡`} / 想换版式、改名称说明、换底色直接告诉我`
       });
       return true;
     } catch (err: any) {
@@ -4507,6 +4513,8 @@ export function useCreativeCanvasWorkspace(
       const moodVariant: number = params?.textileMoodVariant ?? tp.moodVariant ?? 0;
       const moodStyle: 'collage' | 'cutout' = params?.textileMoodStyle ?? tp.moodStyle ?? 'collage';
       let cutoutImage: string | undefined = tp.cutoutImage;
+      // 色卡里放不放主面料：沿用原海报；这次点名了副面料就只放副面料；换主面料又没点名副面料就回到自动配色
+      const mainInSwatches: boolean = params?.textileSwatches?.length ? false : newMain ? true : tp.mainInSwatches !== false;
 
       if (newMain || params?.textileSwatches?.length || (params?.textileSwatchCount && params.textileSwatchCount - 1 > swatchImages.length)) {
         const main = newMain || localAssetService.getAssets().find(a => a.name === tp.mainName && a.type === 'image');
@@ -4515,7 +4523,7 @@ export function useCreativeCanvasWorkspace(
         const swatchAssets = await pickTextileSwatches(main, params, params?.textileSwatchCount || swatchImages.length + 1, (d, t) =>
           finishTaskCard(taskId, 'running', `重新读取面料并挑选配色… ${d}/${t}`)
         );
-        const heroAssets = await pickHeroAlternatives(main, swatchAssets.map(a => a.id));
+        const heroAssets = mainInSwatches ? await pickHeroAlternatives(main, swatchAssets.map(a => a.id)) : [];
         const [mainData, ...restData] = await Promise.all([
           localAssetService.getImageDataUrl(textileSource(main), 4800, 0.9),
           ...swatchAssets.map(a => localAssetService.getImageDataUrl(textileSource(a), 2000, 0.86)),
@@ -4580,6 +4588,7 @@ export function useCreativeCanvasWorkspace(
         mainImage,
         heroImages,
         swatchImages,
+        mainInSwatches,
         moodImages: moods,
         layout,
         name,
@@ -4625,6 +4634,7 @@ export function useCreativeCanvasWorkspace(
               heroImages,
               swatchNames,
               swatchImages,
+              mainInSwatches,
               moods,
               moodVariant,
               moodStyle,

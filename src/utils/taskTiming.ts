@@ -18,6 +18,7 @@ export function stepLabel(detail: string): string {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   let body = (lines.length > 1 ? lines[lines.length - 1] : lines[0] || '')
     .replace(/^\d+\/\d+\s*/, '')
+    .replace(/\s*\d+\s*\/\s*\d+\s*$/, '')
     .replace(/[（(][^）)]*[）)]/g, '')
     .replace(/[…。.]+$/, '')
     .trim();
@@ -38,7 +39,9 @@ export function advanceTaskTiming(prev: AgentTaskCard, next: AgentTaskCard, now 
   if (typeof prev.startedAt !== 'number' || prev.status !== 'running') return next;
   const steps = [...(prev.steps || [])];
   const stepStart = prev.stepStartedAt ?? prev.startedAt;
-  const detailChanged = (next.detail ?? '') !== (prev.detail ?? '');
+  // 只有结尾的进度计数在变（“读取面料颜色… 3/40” → “… 4/40”）算同一步，不然几十张图会记成几十行
+  const stepOf = (d?: string) => String(d ?? '').replace(/\s*\d+\s*\/\s*\d+\s*$/, '');
+  const detailChanged = stepOf(next.detail) !== stepOf(prev.detail);
   const finished = next.status !== 'running';
   const out: AgentTaskCard = { ...next, startedAt: prev.startedAt, steps, stepStartedAt: prev.stepStartedAt };
   if ((detailChanged || finished) && prev.detail) {

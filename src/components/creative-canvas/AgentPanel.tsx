@@ -44,6 +44,7 @@ import { PosterTypographyOverlay } from './PosterTypographyOverlay';
 import { AgentMessage, GenerationBatch, SceneQueueItem, AgentConversationRecord, AgentActionId, AgentActionOption, AgentActionParams, AgentPlanCard, AgentTaskCard, AgentVideoCard, AgentStitchClip, AgentStitchPicker, LocalAssetItem } from '../../types/creativeCanvas';
 import { VideoGenerationService } from '../../services/videoGenerationService';
 import { describePlanParams, canvasNodeTitle } from '../../utils/agentActionProtocol';
+import { TEXTILE_SECONDARY_EVENT, withSecondaries } from '../../utils/textilePalette';
 import { AGENT_COMPOSE_EVENT, AGENT_RUN_ACTION_EVENT, POSTER_KIND_NAME, posterPromptTags, posterRegenOptions } from '../../utils/posterRegen';
 import { AgentMessageCards } from './agent-chat/AgentMessageCards';
 import { AgentMessageActions } from './agent-chat/AgentMessageActions';
@@ -1466,6 +1467,22 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
     setComposerFill({ text, mode: 'replace', nonce: Date.now() });
   };
   // 画布节点上的“再次生成 / 引用修改”通过事件通知到这里：重出走确认卡片（扣点前先看清楚）
+  // 素材面板里先点了“设为主色”、再勾副面料（先定主面料再配副面料是最自然的顺序）：把勾选同步进还没确认的那张卡，
+  // 否则确认的是只有主面料的旧参数，又走自动配色（2026-12-07 云端 DSC_8858 实测）
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  useEffect(() => {
+    const onSecondary = (e: Event) => {
+      const paths: string[] = ((e as CustomEvent).detail?.paths || []).filter((p: any) => typeof p === 'string');
+      const msg = [...messagesRef.current].reverse().find(m => m.planCard?.actionId === 'textile_poster' && m.planCard.status === 'pending' && m.planCard.params?.textileFromPanel);
+      if (!msg?.planCard) return;
+      const params = withSecondaries(msg.planCard.params || {}, paths);
+      onUpdateAgentMessage?.(msg.id, { planCard: { ...msg.planCard, params, items: describePlanParams('textile_poster', params) } });
+    };
+    window.addEventListener(TEXTILE_SECONDARY_EVENT, onSecondary);
+    return () => window.removeEventListener(TEXTILE_SECONDARY_EVENT, onSecondary);
+  }, [onUpdateAgentMessage]);
+
   const runAgentActionRef = useRef(runAgentAction);
   runAgentActionRef.current = runAgentAction;
   const composeAboutNodeRef = useRef(composeAboutNode);
@@ -3179,12 +3196,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               onMakeTextilePoster={(asset, secondaries) => {
                 window.dispatchEvent(new CustomEvent('canvas:fabric-main', { detail: { id: asset.id, name: asset.name, previewUrl: asset.previewUrl } }));
                 // 勾了副面料：色卡就是主面料 + 这几块，按选的数量排；没勾就自动配色
-                runAgentAction(
-                  'textile_poster',
-                  secondaries.length
-                    ? { textileMain: asset.path, textileSwatches: secondaries.map(a => a.path), textileSwatchCount: secondaries.length + 1 }
-                    : { textileMain: asset.path }
-                );
+                runAgentAction('textile_poster', withSecondaries({ textileMain: asset.path, textileFromPanel: true }, secondaries.map(a => a.path)));
               }}
             />}
 

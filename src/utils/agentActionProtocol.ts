@@ -155,7 +155,7 @@ function normalizeParams(raw: any): AgentActionParams | undefined {
     if (list.length) params.textileSwatches = list;
   }
   const swatchCount = Number(raw.textileSwatchCount);
-  if (Number.isInteger(swatchCount) && swatchCount >= 2 && swatchCount <= 7) params.textileSwatchCount = swatchCount;
+  if (Number.isInteger(swatchCount) && swatchCount >= 2 && swatchCount <= 6) params.textileSwatchCount = swatchCount;
   if (typeof raw.textileName === 'string' && raw.textileName.trim()) params.textileName = raw.textileName.trim().slice(0, 8);
   if (typeof raw.textileDesc === 'string' && raw.textileDesc.trim()) params.textileDesc = raw.textileDesc.trim().slice(0, 160);
   // 型号空字符串有意义：表示“不显示型号”
@@ -337,9 +337,12 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
     const fileOf = (x: string) => x.split(/[\\/]/).pop() || x;
     if (params?.textileMain) items.push({ label: '主面料', value: fileOf(params.textileMain) });
     else if (params?.textileMainColor) items.push({ label: '主面料', value: `文件夹里最接近「${params.textileMainColor}」的一款` });
-    if (params?.textileSwatches?.length) items.push({ label: `副面料（${params.textileSwatches.length} 块）`, value: params.textileSwatches.map(fileOf).join('、') });
+    if (params?.textileSwatches?.length) {
+      items.push({ label: `副面料（${params.textileSwatches.length} 块）`, value: params.textileSwatches.map(fileOf).join('、') });
+      items.push({ label: '色卡', value: `就是这 ${params.textileSwatches.length} 块副面料，按选的顺序排；主面料只做右侧大图` });
+    }
     else if (!edit) items.push({ label: '配色面料', value: '按主色从同一文件夹自动挑选（颜色拉开、彼此协调）' });
-    if (params?.textileSwatchCount) items.push({ label: '色卡数量', value: `${params.textileSwatchCount} 块（含主面料）` });
+    if (params?.textileSwatchCount && !params?.textileSwatches?.length) items.push({ label: '色卡数量', value: `${params.textileSwatchCount} 块（含主面料）` });
     if (params?.textileName) items.push({ label: '面料名', value: params.textileName });
     if (params?.textileDesc) items.push({ label: '说明', value: params.textileDesc });
     if (params?.textileCode !== undefined) items.push({ label: '型号', value: params.textileCode || '不显示' });
@@ -486,7 +489,7 @@ export function buildCanvasSummary(input: {
   if (textiles.length > 0) {
     const desc = textiles.map(n => {
       const tp = n.data.templatePoster;
-      return `${n.id}（${tp.layout === 'hex' ? '六边形版' : tp.layout === 'circle' ? '圆形版' : '斜切版'}；主面料 ${tp.mainName || '未知'}；${(tp.swatchNames?.length || 0) + 1} 块色卡；名称「${tp.name || ''}」；型号${tp.code || '无'}；底色 ${tp.bgColor || '自动'}；${tp.moods?.length ? `${tp.moods.length} 张氛围图` : '无氛围图'}）`;
+      return `${n.id}（${tp.layout === 'hex' ? '六边形版' : tp.layout === 'circle' ? '圆形版' : '斜切版'}；主面料 ${tp.mainName || '未知'}；${tp.mainInSwatches === false ? `${tp.swatchNames?.length || 0} 块色卡（都是自选副面料，主面料只做大图）` : `${(tp.swatchNames?.length || 0) + 1} 块色卡`}；名称「${tp.name || ''}」；型号${tp.code || '无'}；底色 ${tp.bgColor || '自动'}；${tp.moods?.length ? `${tp.moods.length} 张氛围图` : '无氛围图'}）`;
     });
     lines.push(`- 画布上的面料色卡海报（可用 textile_edit 修改，nodeId 用前面的 id）：${desc.join('；')}`);
   }

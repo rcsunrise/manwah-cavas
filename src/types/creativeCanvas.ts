@@ -168,10 +168,12 @@ export interface AgentActionParams {
   textileMain?: string;
   /** 按颜色选主面料（如“绿色”“藏青”）；textileMain 没给时用 */
   textileMainColor?: string;
-  /** 指定配色面料（文件名或关键字）；不填则按主色自动挑选配色 */
+  /** 指定配色面料（副面料，文件名或路径，最多 6 块）；不填则按主色自动挑选配色 */
   textileSwatches?: string[];
-  /** 色卡总数（含主面料），2~6 */
+  /** 自动配色时色卡总数（含主面料），2~6；指定了 textileSwatches 时不用 */
   textileSwatchCount?: number;
+  /** 确认卡片是素材面板“设为主色”发起的：卡片待确认时，面板里改了副面料就同步进这张卡 */
+  textileFromPanel?: boolean;
   textileName?: string;
   textileDesc?: string;
   /** 型号；空字符串表示不显示 */

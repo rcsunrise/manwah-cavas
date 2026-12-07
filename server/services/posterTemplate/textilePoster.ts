@@ -16,8 +16,8 @@ export type TextileLayoutId = 'slant' | 'hex' | 'circle';
 export const TEXTILE_LAYOUT_IDS: TextileLayoutId[] = ['slant', 'hex', 'circle'];
 /** 氛围图用规整格子拼块的版式（竖框） */
 const usesMosaic = (l: TextileLayoutId) => l === 'hex';
-/** 色卡最多几块（主面料 + 最多 6 块副面料），与前端 TEXTILE_MAX_SECONDARY 一致 */
-export const TEXTILE_MAX_SWATCHES = 7;
+/** 色卡最多几块：自动配色时主面料 + 5 块；自选副面料时就是 1–6 块副面料（前端 TEXTILE_MAX_SECONDARY） */
+export const TEXTILE_MAX_SWATCHES = 6;
 
 export interface Rect {
   x: number;
@@ -529,6 +529,46 @@ export interface FabricAnalysis {
   hasLabel: boolean;
 }
 
+/** 两种颜色的 Lab 色差（CIE76） */
+export function colorDistance(a: string, b: string): number {
+  const lab = (hex: string) => {
+    const [r, g, bl] = hexToRgb(hex).map(v => {
+      const c = v / 255;
+      return c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92;
+    });
+    const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const x = f((r * 0.4124 + g * 0.3576 + bl * 0.1805) / 0.95047);
+    const y = f(r * 0.2126 + g * 0.7152 + bl * 0.0722);
+    const z = f((r * 0.0193 + g * 0.1192 + bl * 0.9505) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  const [l1, a1, b1] = lab(a);
+  const [l2, a2, b2] = lab(b);
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+}
+
+/** 面料干净区域的纹理强度：灰度图与模糊后之差的平均值（雪尼尔、粗花呢高，光面皮革、细平纹低） */
+export async function textureEnergy(buf: Buffer, a: FabricAnalysis): Promise<number> {
+  const r = a.region;
+  const g = await sharp(buf).rotate().extract({ left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) }).resize(320, 320, { fit: 'inside' }).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const blur = await sharp(g.data, { raw: { width: g.info.width, height: g.info.height, channels: 1 } }).blur(2).raw().toBuffer();
+  let s = 0;
+  for (let i = 0; i < g.data.length; i++) s += Math.abs(g.data[i] - blur[i]);
+  return s / Math.max(1, g.data.length);
+}
+
+/**
+ * 同色候选照片能不能替主面料做大图：必须是同一块面料的另一张照片——颜色很接近、纹理强度相当。
+ * 只看颜色（色差 < 14）时，雪尼尔主面料的大图被换成了光面浅色面料（2026-12-07 云端 DSC_8858）。
+ */
+export function sameFabricForHero(x: { colorDiff: number; energyMain: number; energyAlt: number }): boolean {
+  if (x.colorDiff > 8) return false;
+  const lo = Math.min(x.energyMain, x.energyAlt);
+  const hi = Math.max(x.energyMain, x.energyAlt);
+  return hi <= Math.max(1, lo) * 1.6;
+}
+
+
 function maxRectangle(mask: Uint8Array, w: number, h: number): Rect & { area: number } {
   const heights = new Int32Array(w);
   let best = { x: 0, y: 0, w: 0, h: 0, area: 0 };
@@ -1016,8 +1056,13 @@ export interface TextilePosterInput {
   main: Buffer;
   /** 与主面料同色的其他照片（可选）：大图优先用其中干净区域更大的，色卡和底色仍取主面料 */
   heroAlternatives?: Buffer[];
-  /** 其余配色面料照片，加上主面料一共最多 6 块色卡 */
+  /** 其余配色面料照片（副面料） */
   swatches: Buffer[];
+  /**
+   * 色卡里放不放主面料。默认 true：主面料 + 自动配色，按明度排。
+   * 用户自选副面料时传 false：主面料只做右侧大图，色卡就是选的副面料（1–6 块），按选的顺序排。
+   */
+  mainInSwatches?: boolean;
   /** 氛围图，最多 4 张；没有就用面料特写代替 */
   moods: Buffer[];
   /** 每张氛围图里人物的位置（与 moods 一一对应，没有人物为 null）；有了就不让小图压住人物 */
@@ -1057,7 +1102,8 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   const at = (x: number, y: number) => ({ left: Math.round(x * S), top: Math.round(y * S) });
 
   const mainA = await analyzeFabric(input.main);
-  const otherA = await Promise.all(input.swatches.slice(0, TEXTILE_MAX_SWATCHES - 1).map(async b => ({ buf: b, a: await analyzeFabric(b) })));
+  const mainInSwatches = input.mainInSwatches !== false;
+  const otherA = await Promise.all(input.swatches.slice(0, mainInSwatches ? TEXTILE_MAX_SWATCHES - 1 : TEXTILE_MAX_SWATCHES).map(async b => ({ buf: b, a: await analyzeFabric(b) })));
   const bg = /^#[0-9a-fA-F]{6}$/.test(input.bgColor || '') ? (input.bgColor as string).toUpperCase() : deriveBackground(mainA.color);
   const lightBg = luminanceOf(bg) > 0.62;
   const textColor = '#FFFFFF';
@@ -1215,10 +1261,14 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   // 大图来源：主面料照片带标签、干净区域小时，如果还有同色的无标签/更大干净区域的照片（调用方挑出的同色候选），改用它
   let heroBuf = input.main;
   let heroA = mainA;
-  for (const alt of (input.heroAlternatives || []).slice(0, 3)) {
+  const alts = (input.heroAlternatives || []).slice(0, 3);
+  const energyMain = alts.length ? await textureEnergy(input.main, mainA) : 0;
+  for (const alt of alts) {
     const a = await analyzeFabric(alt);
     const score = (x: FabricAnalysis) => x.region.width * x.region.height * (x.hasLabel ? 0.7 : 1);
-    if (score(a) > score(heroA) * 1.15) {
+    if (!(score(a) > score(heroA) * 1.15)) continue;
+    const same = sameFabricForHero({ colorDiff: colorDistance(mainA.color, a.color), energyMain, energyAlt: await textureEnergy(alt, a) });
+    if (same) {
       heroBuf = alt;
       heroA = a;
     }
@@ -1254,11 +1304,12 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
     : `<polyline points="${L.outline.points!.map(([x, y]) => `${x * S},${y * S}`).join(' ')}" fill="none" stroke="#fff" stroke-width="${strokeW}" stroke-linejoin="miter" stroke-miterlimit="10"/>`;
   layers.push({ input: svgBuf(W, H, outlineBody), left: 0, top: 0 });
 
-  // 5) 色卡：主面料 + 其余，按明度从浅到深排；白边 + 柔和投影
-  const swatchSrc = [
-    { buf: input.main, a: mainA, isMain: true },
-    ...otherA.map(o => ({ buf: o.buf, a: o.a, isMain: false }))
-  ].sort((x, y) => luminanceOf(y.a.color) - luminanceOf(x.a.color));
+  // 5) 色卡：自动配色时主面料 + 其余，按明度从浅到深排；自选副面料时只放副面料，按选的顺序。白边 + 柔和投影
+  const swatchSrc = mainInSwatches
+    ? [{ buf: input.main, a: mainA, isMain: true }, ...otherA.map(o => ({ buf: o.buf, a: o.a, isMain: false }))].sort(
+        (x, y) => luminanceOf(y.a.color) - luminanceOf(x.a.color)
+      )
+    : otherA.map(o => ({ buf: o.buf, a: o.a, isMain: false }));
   const grid = swatchGrid(input.layout, swatchSrc.length);
   const slots = grid.slots;
   const size = grid.size * S;
@@ -1327,37 +1378,12 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   };
 }
 
-/**
- * 色卡排布：6 块以内沿用版式里的固定槽位；7 块（主面料 + 6 块副面料）时缩小一点重新排，仍在原来的色卡区域内。
- *   slant：左下 2 排，上 4 下 3；hex：右下一排；circle：下排 4 块、上排 3 块靠右（避开左侧大圆）
- */
+/** 色卡排布（1–6 块）：圆形、斜切版按版式里的固定槽位先填第一排；六边形版右下一排靠右对齐 */
 export function swatchGrid(layout: TextileLayoutId, count: number): { size: number; slots: Array<{ x: number; y: number }> } {
   const L = TEXTILE_LAYOUTS[layout];
-  const n = Math.max(0, Math.min(count, TEXTILE_MAX_SWATCHES));
-  if (layout === 'hex') {
-    const size = n > 6 ? 160 : L.swatch.size;
-    return { size, slots: rowRight(n, size, n > 6 ? 40 : 45, 1968, 1185 + (L.swatch.size - size)) };
-  }
-  if (n <= L.swatch.slots.length) return { size: L.swatch.size, slots: L.swatch.slots.slice(0, n) };
-  const gap = 25;
-  if (layout === 'slant') {
-    // 原 2×3 区域：x 80–743，y 935–1360
-    const size = Math.floor((663 - gap * 3) / 4);
-    const top = 935 + Math.round((425 - (size * 2 + gap)) / 2);
-    const row = (k: number, y: number) => Array.from({ length: k }, (_, i) => ({ x: 80 + i * (size + gap), y }));
-    return { size, slots: [...row(4, top), ...row(n - 4, top + size + gap)] };
-  }
-  // circle：下排从 x=1030 到 1975 放 4 块，上排其余右对齐
-  const size = Math.floor((945 - gap * 3) / 4);
-  const right = 1975;
-  const topRow = n - 4;
-  return {
-    size,
-    slots: [
-      ...Array.from({ length: topRow }, (_, i) => ({ x: right - size - (topRow - 1 - i) * (size + gap), y: 905 })),
-      ...Array.from({ length: 4 }, (_, i) => ({ x: 1030 + i * (size + gap), y: 1145 }))
-    ]
-  };
+  const n = Math.max(0, Math.min(count, TEXTILE_MAX_SWATCHES, L.swatch.slots.length));
+  if (layout === 'hex') return { size: L.swatch.size, slots: rowRight(n, L.swatch.size, 45, 1968, 1185) };
+  return { size: L.swatch.size, slots: L.swatch.slots.slice(0, n) };
 }
 
 /** 色卡槽位（兼容旧调用）：见 swatchGrid */

@@ -29,7 +29,7 @@
 - 氛围拼贴（moodCollage）：compose 前用视觉模型定位每张图里的人物，有人物的做底图、裁切保住人物、小图避开人物；避不开就改成并排拼贴。大图/色卡按纹理尺度取图（textureFill），颗粒与参考图一致。
 - 脚本里直接调这些服务要 `npx tsx --env-file=.env`，否则视觉模型没凭据会静默回退。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTextilePoster / handleEditTextilePoster（动作 textile_poster / textile_edit）；素材卡“设为主色 · 面料海报”按钮；配色挑选 src/utils/textilePalette.ts。节点 id `template-poster-c-*`，templatePoster.template === 'C'，已存面料原图 URL，改版式/文字/底色只重新排版。
-- 副面料：素材面板/全部大图里点“+ 副面料”勾 1–6 块（LocalAssetBridgePanel），再点某张“设为主色”→ textileSwatches=勾选的路径、textileSwatchCount=1+n；不勾就自动配色。色卡最多 7 块（TEXTILE_MAX_SWATCHES / TEXTILE_MAX_SECONDARY），6 块以内用版式固定槽位，7 块由 swatchGrid 缩小重排。
+- 副面料：素材面板/全部大图里点“+ 副面料”勾 1–6 块（LocalAssetBridgePanel），再点某张“设为主色”→ textileSwatches=勾选的路径。此时主面料只做右侧大图（不拿同色照片顶替），色卡就是副面料、按选的顺序（compose mainInSwatches=false，存在 templatePoster.mainInSwatches）；不勾就自动配色（主面料 + 5 块，按明度排）。先点“设为主色”再勾也行：勾选通过 textile:secondary-change 同步进待确认卡片（params.textileFromPanel）。自动配色时同色照片要颜色差 ≤8 且纹理强度相当（sameFabricForHero）才顶替大图。
 - 对话里含“面料/色卡/配色/模板海报”的“做一张……海报”不再被 isPosterLayoutIntent 拦截。
 
 ## 本地素材文件夹（本机调试兜底）

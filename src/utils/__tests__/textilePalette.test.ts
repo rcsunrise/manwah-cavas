@@ -92,3 +92,16 @@ describe('pickBestSource', () => {
     expect(pickBestSource(all[2], all).size).toBe(360_000);
   });
 });
+
+describe('副面料写进卡片参数', () => {
+  it('去掉主面料、去重、最多 6 块；清空回到自动配色', async () => {
+    const { withSecondaries } = await import('../textilePalette');
+    const p = withSecondaries({ textileMain: 'a/主.jpg', textileSwatchCount: 6, textileFromPanel: true } as any, ['a/主.jpg', 'a/1.jpg', 'a/1.jpg', 'a/2.jpg', 'a/3.jpg', 'a/4.jpg', 'a/5.jpg', 'a/6.jpg', 'a/7.jpg']);
+    expect(p.textileSwatches).toEqual(['a/1.jpg', 'a/2.jpg', 'a/3.jpg', 'a/4.jpg', 'a/5.jpg', 'a/6.jpg']);
+    expect(p.textileSwatchCount).toBeUndefined();
+    expect((p as any).textileFromPanel).toBe(true);
+    const back = withSecondaries(p, []);
+    expect(back.textileSwatches).toBeUndefined();
+    expect(back.textileMain).toBe('a/主.jpg');
+  });
+});

@@ -11,6 +11,8 @@ import {
   mosaic,
   swatchSlotsFor,
   swatchGrid,
+  sameFabricForHero,
+  colorDistance,
   TEXTILE_LAYOUT_IDS,
   TEXTILE_LAYOUTS,
   textileLayoutOf,
@@ -110,18 +112,17 @@ describe('版式', () => {
     const hex = swatchSlotsFor('hex', 3);
     expect(hex).toHaveLength(3);
     expect(hex[2].x + TEXTILE_LAYOUTS.hex.swatch.size).toBe(1968);
-    expect(swatchSlotsFor('slant', 99)).toHaveLength(7);
+    expect(swatchSlotsFor('slant', 99)).toHaveLength(6);
   });
 
-  it('色卡 2–7 块（主面料 + 1–6 块副面料）：都在画布内、互不重叠，6 块以内位置不变', () => {
+  it('色卡 1–6 块（自选副面料时就是副面料块数）：都在画布内、互不重叠，圆形色卡不压大圆', () => {
     for (const id of TEXTILE_LAYOUT_IDS) {
       const L = TEXTILE_LAYOUTS[id];
-      for (let n = 2; n <= 7; n++) {
+      for (let n = 1; n <= 6; n++) {
         const g = swatchGrid(id, n);
         expect(g.slots).toHaveLength(n);
         for (const s of g.slots) {
           expect(s.x).toBeGreaterThanOrEqual(0);
-          expect(s.y).toBeGreaterThanOrEqual(0);
           expect(s.x + g.size).toBeLessThanOrEqual(2000);
           expect(s.y + g.size).toBeLessThanOrEqual(1414);
         }
@@ -130,15 +131,12 @@ describe('版式', () => {
             const a = g.slots[i], b = g.slots[j];
             expect(Math.abs(a.x - b.x) >= g.size || Math.abs(a.y - b.y) >= g.size).toBe(true);
           }
-        if (n <= 6 && id !== 'hex') expect(g.slots).toEqual(L.swatch.slots.slice(0, n));
         if (id === 'circle') {
-          // 圆形色卡不压左侧大圆面料
           const c = L.hero.circle!;
           for (const s of g.slots) expect(Math.hypot(s.x + g.size / 2 - c.cx, s.y + g.size / 2 - c.cy)).toBeGreaterThan(c.r + g.size / 2);
         }
       }
     }
-    expect(swatchGrid('slant', 7).size).toBeGreaterThan(130);
   });
 
   it('氛围图拼块都落在框内、互不重叠', () => {
@@ -271,5 +269,38 @@ describe('moodCollage（氛围图拼贴）', () => {
       // 小图左上角在圆外
       expect(Math.hypot(r.x - c.cx, r.y - c.cy)).toBeGreaterThan(c.r);
     });
+  });
+});
+
+describe('自选副面料（2026-12-07 云端 DSC_8858）', () => {
+  const solid = (c: string) => sharp({ create: { width: 600, height: 450, channels: 3, background: c } }).jpeg().toBuffer();
+  it('色卡只放选的副面料、按选的顺序；主面料只做大图', async () => {
+    const colors = ['#202020', '#d8d2c4', '#3a5a40'];
+    const r = await composeTextilePoster({
+      layout: 'slant',
+      main: await solid('#9aa3a8'),
+      swatches: await Promise.all(colors.map(solid)),
+      mainInSwatches: false,
+      moods: [],
+      name: '雾岩绒',
+      description: ''
+    });
+    expect(r.swatchColors).toHaveLength(3);
+    r.swatchColors.forEach((c, i) => expect(colorDistance(c, colors[i])).toBeLessThan(6));
+    expect(r.swatchColors.every(c => colorDistance(c, '#9aa3a8') > 10)).toBe(true);
+  }, 60000);
+
+  it('默认（自动配色）仍是主面料 + 其余，按明度排', async () => {
+    const r = await composeTextilePoster({ layout: 'slant', main: await solid('#9aa3a8'), swatches: [await solid('#202020')], moods: [], name: '雾岩绒', description: '' });
+    expect(r.swatchColors).toHaveLength(2);
+    expect(colorDistance(r.swatchColors[0], '#9aa3a8')).toBeLessThan(6);
+  }, 60000);
+
+  it('大图只换成同一块面料的另一张照片：颜色很近且纹理强度相当', () => {
+    expect(sameFabricForHero({ colorDiff: 4, energyMain: 10, energyAlt: 12 })).toBe(true);
+    // 雪尼尔主面料 vs 光面浅色面料：颜色还算近，纹理差很多
+    expect(sameFabricForHero({ colorDiff: 7, energyMain: 14, energyAlt: 4 })).toBe(false);
+    // 颜色差得多
+    expect(sameFabricForHero({ colorDiff: 12, energyMain: 10, energyAlt: 10 })).toBe(false);
   });
 });

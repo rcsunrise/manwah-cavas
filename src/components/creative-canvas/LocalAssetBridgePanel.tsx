@@ -25,7 +25,7 @@ import {
 import { localAssetService } from '../../services/localAssetService';
 import { LocalAssetItem, LocalAssetSearchCardData } from '../../types/creativeCanvas';
 import { supabase } from '../../lib/supabase';
-import { TEXTILE_MAX_SECONDARY } from '../../utils/textilePalette';
+import { TEXTILE_MAX_SECONDARY, TEXTILE_SECONDARY_EVENT } from '../../utils/textilePalette';
 
 interface LocalAssetBridgePanelProps {
   onImportAsMainImage: (file: File) => void;
@@ -70,8 +70,15 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
   // 面料色卡海报的副面料：勾选 1–6 块，再点某一张「设为主色」生成；不选就自动配色
   const [secondary, setSecondary] = useState<LocalAssetItem[]>([]);
   const [secondaryNote, setSecondaryNote] = useState<string | null>(null);
+  // 已经点过“设为主色”、卡片还没确认时，改了勾选要同步进那张卡
+  const secondaryTouched = React.useRef(false);
+  useEffect(() => {
+    if (!secondaryTouched.current) return;
+    window.dispatchEvent(new CustomEvent(TEXTILE_SECONDARY_EVENT, { detail: { paths: secondary.map(a => a.path) } }));
+  }, [secondary]);
   const isSecondary = (a: LocalAssetItem) => secondary.some(s => s.id === a.id);
   const toggleSecondary = (a: LocalAssetItem) => {
+    secondaryTouched.current = true;
     setSecondaryNote(null);
     setSecondary(prev => {
       if (prev.some(s => s.id === a.id)) return prev.filter(s => s.id !== a.id);
@@ -91,7 +98,7 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
         toggleSecondary(a);
       }}
       className={`${cls} rounded font-bold transition-colors whitespace-nowrap ${isSecondary(a) ? 'bg-[#B28C5A] text-white hover:bg-[#9E7A4A]' : 'bg-white border border-[#B28C5A] text-[#8C6F43] hover:bg-[#F2EDE4]'}`}
-      title={isSecondary(a) ? '取消这块副面料' : `加为副面料（最多 ${MAX_SECONDARY} 块），色卡按选的数量排`}
+      title={isSecondary(a) ? '取消这块副面料' : `加为副面料（最多 ${MAX_SECONDARY} 块），色卡就按选的这几块排`}
     >
       {isSecondary(a) ? `✓ 副面料 ${secondary.findIndex(s => s.id === a.id) + 1}` : '+ 副面料'}
     </button>
@@ -109,11 +116,11 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
           </span>
         ))}
         {secondary.length > 0 && (
-          <button type="button" onClick={() => setSecondary([])} className={`shrink-0 underline ${dark ? 'text-white/80' : 'text-stone-500'}`}>
+          <button type="button" onClick={() => { secondaryTouched.current = true; setSecondary([]); }} className={`shrink-0 underline ${dark ? 'text-white/80' : 'text-stone-500'}`}>
             清空
           </button>
         )}
-        <span className={dark ? 'text-white/70' : 'text-stone-400'}>{secondaryNote || '再点一张「设为主色」生成，色卡 = 主面料 + 这些副面料；不选则自动配色'}</span>
+        <span className={dark ? 'text-white/70' : 'text-stone-400'}>{secondaryNote || '主面料做右侧大图，色卡就是这些副面料（按选的顺序）；先点过「设为主色」也行，待确认的卡片会跟着更新；不选则自动配色'}</span>
       </div>
     ) : null;
 
@@ -698,7 +705,7 @@ export const LocalAssetBridgePanel: React.FC<LocalAssetBridgePanelProps> = ({
                           type="button"
                           onClick={() => makeTextilePoster(asset)}
                           className="flex-1 min-w-0 py-1 bg-stone-800 hover:bg-stone-900 text-white rounded text-[9px] font-bold transition-colors whitespace-nowrap overflow-hidden text-ellipsis"
-                          title="以这块面料为主色生成面料色卡海报：勾了副面料就用勾的，没勾就自动配色（三种版式可在对话里切换）"
+                          title="以这块面料为主面料（右侧大图）生成面料色卡海报：勾了副面料色卡就用勾的，没勾就自动配色（三种版式可在对话里切换）"
                         >
                           设为主色 · 色卡海报
                         </button>

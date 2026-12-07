@@ -34,3 +34,15 @@ describe('taskTiming', () => {
     expect(next.finishedAt).toBeUndefined();
   });
 });
+
+describe('进度计数不拆成多步', () => {
+  it('只有结尾 n/m 在变时算同一步；换了说明才记一步', () => {
+    let card = startTaskTiming({ title: 't', status: 'running', detail: '1/4 读取面料颜色并挑选配色…' } as AgentTaskCard, 0);
+    for (let i = 1; i <= 40; i++) card = advanceTaskTiming(card, { ...card, detail: `1/4 读取面料颜色并挑选配色… ${i}/40` }, i * 10);
+    expect(card.steps).toHaveLength(0);
+    card = advanceTaskTiming(card, { ...card, detail: '2/4 读取 7 张面料原图并构思名称与说明…' }, 1000);
+    expect(card.steps).toHaveLength(1);
+    expect(card.steps![0].label).toBe('1/4 读取面料颜色并挑选配色');
+    expect(card.steps![0].ms).toBe(1000);
+  });
+});
