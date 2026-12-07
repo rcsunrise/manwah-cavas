@@ -790,7 +790,9 @@ export const GeneratedImageNode: React.FC<GeneratedImageNodeProps> = ({ id, data
                     type="button"
                     onClick={() => {
                       setShowRegenMenu(false);
-                      window.dispatchEvent(new CustomEvent(AGENT_RUN_ACTION_EVENT, { detail: { actionId: opt.actionId, params: opt.params } }));
+                      // 面料色卡海报的改版要落在点的这一张上（不带 nodeId 会默认改最新一张）
+                      const params = opt.actionId === 'textile_edit' && !opt.params.nodeId ? { ...opt.params, nodeId: id } : opt.params;
+                      window.dispatchEvent(new CustomEvent(AGENT_RUN_ACTION_EVENT, { detail: { actionId: opt.actionId, params } }));
                     }}
                     className="w-full text-left px-2 py-1 rounded-md hover:bg-[#F2EDE4] text-[10px] text-stone-700"
                   >

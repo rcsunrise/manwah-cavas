@@ -49,19 +49,24 @@ export function posterRegenOptions(tp: any): PosterRegenOption[] {
     ];
   }
   if (tp.template === 'C') {
-    const cur: string = tp.layout || 'slant';
+    // 当前是生成版式时，三种参考图版式都可以换回去
+    const cur: string = tp.layoutStyle ? '' : tp.layout || 'slant';
     const mv = Number(tp.moodVariant) || 0;
     const LAYOUTS: Array<{ id: 'slant' | 'hex' | 'circle'; name: string }> = [
       { id: 'slant', name: '斜切' },
       { id: 'hex', name: '六边形' },
       { id: 'circle', name: '圆形' }
     ];
-    const opts: PosterRegenOption[] = LAYOUTS.filter(l => l.id !== cur).map(l => ({
+    const opts: PosterRegenOption[] = [
+      { label: '随机排版', hint: '内容不变，换一种没用过的版式（杂志、满版、手账、色彩索引……），不扣点，几秒完成', actionId: 'textile_edit', params: { textileLayoutRandom: 1 } },
+      { label: '随机排版 ×3', hint: '一次出 3 张不同版式挑着用，不扣点', actionId: 'textile_edit', params: { textileLayoutRandom: 3 } },
+      ...LAYOUTS.filter(l => l.id !== cur).map(l => ({
       label: `换成${l.name}排版`,
       hint: '沿用面料和氛围图重新排版，不扣点，几秒完成',
       actionId: 'textile_edit' as AgentActionId,
       params: { textileLayout: l.id }
-    }));
+    }))
+    ];
     if (tp.moods?.length) {
       opts.push({
         label: '氛围图换一种组合',

@@ -1,6 +1,8 @@
 import sharp from 'sharp';
 import type { OverlayOptions, Sharp } from 'sharp';
 import { renderText } from './posterFonts';
+import { FIXED_LAYOUTS, generateTextileLayout, heroBox, heroPath, isTextileStyle, SLANT_INSETS, TEXTILE_H, TEXTILE_W } from './textileLayouts';
+import type { PanelSpec, Rect, TextileLayoutSpec } from './textileLayouts';
 
 /**
  * 面料色卡海报（模板 C）排版。参考图里有三种版式，位置都是固定比例，画布 A4 横版 2000×1414：
@@ -11,88 +13,29 @@ import { renderText } from './posterFonts';
  *
  * 背景色取自主面料（降低饱和、压到中间明度），文字是真实字体，图片全部来自用户的面料照片/氛围图。
  */
-export const TEXTILE_SIZE = { width: 2000, height: 1414 } as const;
+export const TEXTILE_SIZE = { width: TEXTILE_W, height: TEXTILE_H } as const;
 export type TextileLayoutId = 'slant' | 'hex' | 'circle';
 export const TEXTILE_LAYOUT_IDS: TextileLayoutId[] = ['slant', 'hex', 'circle'];
-/** 氛围图用规整格子拼块的版式（竖框） */
-const usesMosaic = (l: TextileLayoutId) => l === 'hex';
 /** 色卡最多几块：自动配色时主面料 + 5 块；自选副面料时就是 1–6 块副面料（前端 TEXTILE_MAX_SECONDARY） */
 export const TEXTILE_MAX_SWATCHES = 6;
 
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-type Pt = [number, number];
+export type { Rect, TextileLayoutSpec } from './textileLayouts';
+export { TEXTILE_STYLES, TEXTILE_STYLE_IDS, generateTextileLayout, isTextileStyle, layoutBlocks } from './textileLayouts';
 
-interface TextileLayout {
-  hero: { polygon?: Pt[]; circle?: { cx: number; cy: number; r: number } };
-  /** 白描边：折线（不闭合）或圆 */
-  outline: { points?: Pt[]; circle?: { cx: number; cy: number; r: number }; width: number };
-  band: { y: number; h: number };
-  title: { x: number; y: number; size: number };
-  desc: { x: number; y: number; size: number; maxWidth: number; lineGap: number; maxBottom: number; letterSpacingEm: number };
-  code: { x: number; y: number; size: number; align: 'left' | 'right' };
-  moodFrame: Rect;
-  swatch: { shape: 'round' | 'circle'; size: number; slots: Array<{ x: number; y: number }> };
-}
-
-function rowRight(count: number, size: number, gap: number, right: number, y: number) {
-  return Array.from({ length: count }, (_, i) => ({ x: right - size - (count - 1 - i) * (size + gap), y }));
-}
-
-export const TEXTILE_LAYOUTS: Record<TextileLayoutId, TextileLayout> = {
-  slant: {
-    hero: { polygon: [[1245, 0], [2000, 0], [2000, 1414], [1640, 1414], [845, 1178]] },
-    outline: { points: [[1245, 0], [845, 1178], [1640, 1414]], width: 9 },
-    band: { y: 905, h: 310 },
-    title: { x: 945, y: 925, size: 60 },
-    desc: { x: 945, y: 1012, size: 24, maxWidth: 1000, lineGap: 20, maxBottom: 1200, letterSpacingEm: 0.08 },
-    code: { x: 1990, y: 1352, size: 36, align: 'right' },
-    moodFrame: { x: 85, y: 68, w: 960, h: 822 },
-    swatch: {
-      shape: 'round',
-      size: 198,
-      slots: [
-        { x: 80, y: 935 }, { x: 313, y: 935 }, { x: 545, y: 935 },
-        { x: 80, y: 1162 }, { x: 313, y: 1162 }, { x: 545, y: 1162 }
-      ]
-    }
-  },
-  hex: {
-    hero: { polygon: [[1035, 60], [2000, 60], [2000, 1050], [1045, 1050], [785, 632]] },
-    outline: { points: [[2000, 157], [1040, 157], [787, 632], [1040, 1112], [2000, 1112]], width: 7 },
-    band: { y: 722, h: 268 },
-    title: { x: 975, y: 733, size: 42 },
-    desc: { x: 985, y: 795, size: 27, maxWidth: 940, lineGap: 34, maxBottom: 985, letterSpacingEm: 0.12 },
-    code: { x: 60, y: 1255, size: 40, align: 'left' },
-    moodFrame: { x: 35, y: 120, w: 700, h: 970 },
-    swatch: { shape: 'round', size: 172, slots: rowRight(6, 172, 45, 1968, 1185) }
-  },
-  circle: {
-    hero: { circle: { cx: 350, cy: 760, r: 790 } },
-    outline: { circle: { cx: 350, cy: 760, r: 790 }, width: 7 },
-    band: { y: 278, h: 322 },
-    title: { x: 30, y: 322, size: 52 },
-    desc: { x: 24, y: 400, size: 22, maxWidth: 990, lineGap: 22, maxBottom: 545, letterSpacingEm: 0.06 },
-    code: { x: 1030, y: 560, size: 26, align: 'right' },
-    moodFrame: { x: 855, y: 55, w: 1130, h: 835 },
-    swatch: {
-      shape: 'circle',
-      size: 235,
-      slots: [
-        { x: 1190, y: 905 }, { x: 1450, y: 905 }, { x: 1710, y: 905 },
-        { x: 1030, y: 1145 }, { x: 1290, y: 1145 }, { x: 1550, y: 1145 }
-      ]
-    }
-  }
-};
+/** 三种参考图版式 */
+export const TEXTILE_LAYOUTS: Record<TextileLayoutId, TextileLayoutSpec> = FIXED_LAYOUTS;
 
 export function textileLayoutOf(value: unknown): TextileLayoutId {
   return TEXTILE_LAYOUT_IDS.includes(value as TextileLayoutId) ? (value as TextileLayoutId) : 'slant';
 }
+
+/** 版式：给了生成版式（style + seed）就用生成的，否则用三种参考图版式之一 */
+export function resolveTextileLayout(layout: unknown, style?: unknown, seed?: unknown): TextileLayoutSpec {
+  const n = Number(seed);
+  if (isTextileStyle(style) && Number.isFinite(n)) return generateTextileLayout(style, Math.floor(n));
+  return FIXED_LAYOUTS[textileLayoutOf(layout)];
+}
+const specOf = (l: TextileLayoutId | TextileLayoutSpec): TextileLayoutSpec => (typeof l === 'string' ? FIXED_LAYOUTS[l] : l);
 
 /** 氛围图在对应版式里的槽位数（用于决定出几张图、每张什么画幅） */
 /**
@@ -110,31 +53,14 @@ export interface PersonBox {
   height: number;
 }
 
-type CollageRect = Rect & { inset?: boolean };
+/** inset：叠放的小图（白边 + 投影）；angle：手账版照片的旋转角度（度） */
+type CollageRect = Rect & { inset?: boolean; angle?: number };
 
 function overlapArea(a: Rect, b: Rect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   return w > 0 && h > 0 ? w * h : 0;
 }
-
-/** 每种版式的小图摆法候选（相对底图的比例：x, y, w, h）。按参考图：小图贴着框边叠放，不压在中间 */
-const INSET_CANDIDATES: Record<'slant' | 'circle', number[][][]> = {
-  slant: [
-    [[0.56, 0.05, 0.3, 0.54], [0.64, 0.38, 0.31, 0.56], [0.04, 0.62, 0.24, 0.32]],
-    [[0.68, 0.04, 0.28, 0.45], [0.68, 0.52, 0.28, 0.44], [0.4, 0.64, 0.25, 0.32]],
-    [[0.14, 0.05, 0.3, 0.54], [0.05, 0.38, 0.31, 0.56], [0.72, 0.62, 0.24, 0.32]],
-    [[0.04, 0.04, 0.28, 0.45], [0.04, 0.52, 0.28, 0.44], [0.35, 0.64, 0.25, 0.32]],
-    [[0.74, 0.04, 0.22, 0.36], [0.74, 0.6, 0.22, 0.36], [0.04, 0.04, 0.22, 0.36]]
-  ],
-  // 圆形版：大圆压住框的左下，小图只能放在大圆右边
-  circle: [
-    [[0.25, 0.06, 0.2, 0.5], [0.31, 0.43, 0.18, 0.5], [0.72, 0.06, 0.24, 0.4]],
-    [[0.74, 0.05, 0.22, 0.44], [0.74, 0.52, 0.22, 0.43], [0.27, 0.05, 0.2, 0.42]],
-    [[0.26, 0.05, 0.21, 0.44], [0.5, 0.05, 0.21, 0.44], [0.74, 0.05, 0.22, 0.44]],
-    [[0.78, 0.04, 0.18, 0.3], [0.78, 0.66, 0.18, 0.3], [0.27, 0.04, 0.18, 0.3]]
-  ]
-};
 
 /**
  * 氛围图拼贴（按参考图）：第一张铺满整个白框做底图，其余作为带白边的小图叠放在上面。
@@ -143,10 +69,13 @@ const INSET_CANDIDATES: Record<'slant' | 'circle', number[][][]> = {
  *   hex（安贝儿）：竖框，规整的格子拼块（参考图就是格子拼贴）
  * avoid 是底图上人物所在的画布矩形。返回顺序就是绘制顺序。
  */
-export function moodCollage(layout: TextileLayoutId, count: number, avoid?: Rect[], variant = 0): CollageRect[] {
-  const frame = TEXTILE_LAYOUTS[layout].moodFrame;
+export function moodCollage(layout: TextileLayoutId | TextileLayoutSpec, count: number, avoid?: Rect[], variant = 0): CollageRect[] {
+  const L = specOf(layout);
+  const frame = L.moodFrame;
   const n = Math.max(1, Math.min(4, count));
-  if (usesMosaic(layout)) return mosaic(frame, n, variant);
+  if (L.mood.mode === 'mosaic') return mosaic(frame, n, variant);
+  if (L.mood.mode === 'strip') return strip(frame, n);
+  if (L.mood.mode === 'scrapbook') return scrapbook(frame, n, variant);
   const p = 6;
   const inner = { x: frame.x + p, y: frame.y + p, w: frame.w - p * 2, h: frame.h - p * 2 };
   const rel = (f: number[], k = 1): CollageRect => {
@@ -162,7 +91,7 @@ export function moodCollage(layout: TextileLayoutId, count: number, avoid?: Rect
     return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), inset: true };
   };
   const want = n - 1;
-  const all = INSET_CANDIDATES[layout as 'slant' | 'circle'];
+  const all = L.mood.insets || SLANT_INSETS;
   const shift = ((variant % all.length) + all.length) % all.length;
   const cands = [...all.slice(shift), ...all.slice(0, shift)];
   const people = (avoid || []).filter(a => a.w > 0 && a.h > 0);
@@ -184,9 +113,9 @@ export function moodCollage(layout: TextileLayoutId, count: number, avoid?: Rect
   if (best!.score >= 0.02) {
     const pc = grow.reduce((t, a) => t + (a.x + a.w / 2) * a.w * a.h, 0) / personArea;
     const g = 6;
-    if (layout === 'circle') {
+    if (L.mood.blockedLeft) {
       // 左侧被大圆压住：人物在右，小图在大圆右边那一窄列
-      const colX = inner.x + inner.w * 0.25;
+      const colX = inner.x + inner.w * L.mood.blockedLeft;
       const colW = inner.w * 0.23;
       const baseX = colX + colW + g;
       const baseR: CollageRect = { x: Math.round(baseX), y: inner.y, w: Math.round(inner.x + inner.w - baseX), h: inner.h };
@@ -208,6 +137,33 @@ export function moodCollage(layout: TextileLayoutId, count: number, avoid?: Rect
     rects = rects.filter((_, i) => i !== worst);
   }
   return [inner, ...rects];
+}
+
+/** 横向分镜：等宽格子一字排开 */
+export function strip(frame: Rect, count: number): CollageRect[] {
+  const n = Math.max(1, Math.min(4, count));
+  const g = 16;
+  const w = (frame.w - g * (n - 1)) / n;
+  return Array.from({ length: n }, (_, i) => ({ x: Math.round(frame.x + i * (w + g)), y: frame.y, w: Math.round(w), h: frame.h }));
+}
+
+/** 设计手账：照片错位叠放、轻微旋转（相对框：x, y, w, h, 角度）。第 1 张（有人物的）最后画、压在最上面 */
+const SCRAPBOOK: number[][][] = [
+  [[0.06, 0.06, 0.86, 0.82, -2]],
+  [[0.02, 0.04, 0.6, 0.6, -3], [0.38, 0.36, 0.58, 0.6, 3.5]],
+  [[0.02, 0.03, 0.56, 0.54, -3], [0.47, 0.08, 0.5, 0.46, 3.5], [0.2, 0.5, 0.52, 0.47, -1.5]],
+  [[0.01, 0.02, 0.5, 0.46, -3], [0.5, 0.01, 0.48, 0.44, 2.5], [0.05, 0.51, 0.46, 0.46, 2], [0.5, 0.47, 0.48, 0.5, -2.5]]
+];
+export function scrapbook(frame: Rect, count: number, variant = 0): CollageRect[] {
+  const n = Math.max(1, Math.min(4, count));
+  const sign = variant % 2 === 1 ? -1 : 1;
+  return SCRAPBOOK[n - 1].map(([x, y, w, h, a]) => ({
+    x: Math.round(frame.x + frame.w * x),
+    y: Math.round(frame.y + frame.h * y),
+    w: Math.round(frame.w * w),
+    h: Math.round(frame.h * h),
+    angle: a * sign
+  }));
 }
 
 /**
@@ -427,7 +383,7 @@ export async function coverKeep(image: Buffer, w: number, h: number, person?: Pe
   return { buffer, person: rr > rx && rb > ry ? { x: rx, y: ry, w: rr - rx, h: rb - ry } : null };
 }
 
-export function textileMoodAspectFor(layout: TextileLayoutId, count: number, index: number): string {
+export function textileMoodAspectFor(layout: TextileLayoutId | TextileLayoutSpec, count: number, index: number): string {
   const rects = moodCollage(layout, Math.max(1, Math.min(4, count)));
   const r = rects[Math.min(index, rects.length - 1)];
   const ratio = r.w / r.h;
@@ -1052,6 +1008,9 @@ async function fitText(text: string, style: Parameters<typeof renderText>[1], ma
 
 export interface TextilePosterInput {
   layout: TextileLayoutId;
+  /** 生成版式（随机排版）：骨架 + 种子；给了就不用 layout 的三种参考图版式 */
+  layoutStyle?: string;
+  layoutSeed?: number;
   /** 主面料照片（原图，会自动避开标签纸） */
   main: Buffer;
   /** 与主面料同色的其他照片（可选）：大图优先用其中干净区域更大的，色卡和底色仍取主面料 */
@@ -1093,7 +1052,7 @@ export interface TextilePosterResult {
 
 export async function composeTextilePoster(input: TextilePosterInput): Promise<TextilePosterResult> {
   const S = input.outputScale === 2 ? 2 : 1;
-  const L = TEXTILE_LAYOUTS[input.layout];
+  const L = resolveTextileLayout(input.layout, input.layoutStyle, input.layoutSeed);
   const W = TEXTILE_SIZE.width * S;
   const H = TEXTILE_SIZE.height * S;
   const warnings: string[] = [];
@@ -1104,9 +1063,13 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   const mainA = await analyzeFabric(input.main);
   const mainInSwatches = input.mainInSwatches !== false;
   const otherA = await Promise.all(input.swatches.slice(0, mainInSwatches ? TEXTILE_MAX_SWATCHES - 1 : TEXTILE_MAX_SWATCHES).map(async b => ({ buf: b, a: await analyzeFabric(b) })));
-  const bg = /^#[0-9a-fA-F]{6}$/.test(input.bgColor || '') ? (input.bgColor as string).toUpperCase() : deriveBackground(mainA.color);
+  const bg = /^#[0-9a-fA-F]{6}$/.test(input.bgColor || '') ? (input.bgColor as string).toUpperCase() : layoutBackground(L.bg, mainA.color, !(L.style in FIXED_LAYOUTS));
   const lightBg = luminanceOf(bg) > 0.62;
-  const textColor = '#FFFFFF';
+  // 深底白字、浅底深字（线条同理）
+  const ink = lightBg ? '#1F1F1F' : '#FFFFFF';
+  const panelFill = (p: PanelSpec) => (p.tone === 'dark' ? darkenHex(bg, 0.55) : '#F6F2EA');
+  const panelInk = (p?: PanelSpec) => (!p ? ink : p.tone === 'dark' || (p.opacity < 0.5 && !lightBg) ? '#FFFFFF' : '#1F1F1F');
+  const textColor = L.text.mode === 'band' ? '#FFFFFF' : L.text.panel !== undefined ? panelInk(L.panels[L.text.panel]) : ink;
   const bandRgb = hexToRgb(darkenHex(bg, 0.6));
 
   // 0) 人物抠图叠压（可选）：优先用给定的人物图，否则从人物最大的那张氛围图里抠
@@ -1171,15 +1134,15 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
     persons = [persons[baseIdx], ...persons.filter((_, i) => i !== baseIdx)];
   }
   const mv = Math.max(0, Math.floor(Number(input.moodVariant) || 0));
-  const baseRect = moodCollage(input.layout, 1, undefined, mv)[0];
-  const base = usesMosaic(input.layout) || cutoutBuf ? null : await coverKeep(moodSources[0], baseRect.w * S, baseRect.h * S, persons[0]);
+  const baseRect = moodCollage(L, 1, undefined, mv)[0];
+  const base = L.mood.mode !== 'inset' || cutoutBuf ? null : await coverKeep(moodSources[0], baseRect.w * S, baseRect.h * S, persons[0]);
   const avoid = base?.person ? [{ x: baseRect.x + base.person.x / S, y: baseRect.y + base.person.y / S, w: base.person.w / S, h: base.person.h / S }] : [];
   // 抠图叠压：底下是规整的格子拼块（圆形版只用大圆右侧那一块），人物压在上面
   const cutFrame = (() => {
-    const f = TEXTILE_LAYOUTS[input.layout].moodFrame;
-    return input.layout === 'circle' ? { x: f.x + f.w * 0.3, y: f.y, w: f.w * 0.7, h: f.h } : f;
+    const f = L.moodFrame;
+    return L.mood.blockedLeft ? { x: f.x + f.w * 0.3, y: f.y, w: f.w * 0.7, h: f.h } : f;
   })();
-  const frameRects = cutoutBuf ? mosaic(cutFrame, Math.max(1, Math.min(3, moodSources.length)), mv) : moodCollage(input.layout, moodSources.length, avoid, mv);
+  const frameRects: CollageRect[] = cutoutBuf ? mosaic(cutFrame, Math.max(1, Math.min(3, moodSources.length)), mv) : moodCollage(L, moodSources.length, avoid, mv);
   // 并排拼贴时底图变窄了：按新格子重新裁一次（仍以人物为中心）
   const baseCell = frameRects[0];
   const baseImg = base && (baseCell.w !== baseRect.w || baseCell.x !== baseRect.x) ? (await coverKeep(moodSources[0], baseCell.w * S, baseCell.h * S, persons[0])).buffer : base?.buffer;
@@ -1189,17 +1152,26 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   const fy0 = Math.min(...frameRects.map(r => r.y)) - 6;
   const usedFrame = { x: fx0, y: fy0, w: Math.max(...frameRects.map(r => r.x + r.w)) + 6 - fx0, h: Math.max(...frameRects.map(r => r.y + r.h)) + 6 - fy0 };
   const frame = sc(usedFrame);
-  layers.push({
-    input: svgBuf(Math.round(frame.w + 24 * S), Math.round(frame.h + 24 * S), `<defs><filter id="s" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="${8 * S}"/></filter></defs><rect x="${12 * S}" y="${16 * S}" width="${frame.w}" height="${frame.h}" fill="#000" opacity="0.28" filter="url(#s)"/>`),
-    ...at(usedFrame.x - 12, usedFrame.y - 12)
-  });
-  layers.push({
-    input: svgBuf(Math.round(frame.w), Math.round(frame.h), `<rect width="${frame.w}" height="${frame.h}" fill="#fff"/>`),
-    left: Math.round(frame.x),
-    top: Math.round(frame.y)
-  });
-  for (let i = 0; i < frameRects.length; i++) {
+  const scrap = frameRects.some(r => r.angle !== undefined);
+  if (L.mood.frame === 'white' && !scrap) {
+    layers.push({
+      input: svgBuf(Math.round(frame.w + 24 * S), Math.round(frame.h + 24 * S), `<defs><filter id="s" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="${8 * S}"/></filter></defs><rect x="${12 * S}" y="${16 * S}" width="${frame.w}" height="${frame.h}" fill="#000" opacity="0.28" filter="url(#s)"/>`),
+      ...at(usedFrame.x - 12, usedFrame.y - 12)
+    });
+    layers.push({
+      input: svgBuf(Math.round(frame.w), Math.round(frame.h), `<rect width="${frame.w}" height="${frame.h}" fill="#fff"/>`),
+      left: Math.round(frame.x),
+      top: Math.round(frame.y)
+    });
+  }
+  // 手账：倒着画，第 1 张（有人物的）压在最上面
+  const order = scrap ? frameRects.map((_, i) => frameRects.length - 1 - i) : frameRects.map((_, i) => i);
+  for (const i of order) {
     const r = sc(frameRects[i]);
+    if (frameRects[i].angle !== undefined) {
+      layers.push(...(await scrapbookPrint((await coverKeep(moodSources[i], r.w, r.h, persons[i])).buffer, r, frameRects[i].angle!, S)));
+      continue;
+    }
     const inset = (frameRects[i] as CollageRect).inset;
     if (inset) {
       // 叠放的小图：白边 + 柔和投影，压在大图上（参考图的拼贴手法）
@@ -1213,7 +1185,8 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
       layers.push({ input: svgBuf(Math.round(r.w + b * 2), Math.round(r.h + b * 2), `<rect width="${r.w + b * 2}" height="${r.h + b * 2}" fill="#fff"/>`), left: Math.round(r.x - b), top: Math.round(r.y - b) });
     }
     const img = i === 0 && baseImg ? baseImg : (await coverKeep(moodSources[i], r.w, r.h, persons[i])).buffer;
-    layers.push({ input: img, left: Math.round(r.x), top: Math.round(r.y) });
+    const rad = L.mood.frame === 'none' && L.mood.radius ? L.mood.radius * S : 0;
+    layers.push({ input: rad ? await roundCorners(img, Math.round(r.w), Math.round(r.h), rad) : img, left: Math.round(r.x), top: Math.round(r.y) });
   }
   if (cutoutBuf) {
     // 人物压在拼块上：头和脚略微探出白框（参考图的做法），贴左下；变体奇数时往里挪一些
@@ -1233,16 +1206,9 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
     layers.push({ input: st.buffer, left: Math.max(0, Math.round(px * S - st.pad)), top: Math.max(0, Math.round(py * S - st.pad)) });
   }
 
-  // 2) 主面料：按外形裁成多边形/圆，放进包围盒（与画布求交）
-  const shapeBox = (() => {
-    if (L.hero.circle) {
-      const c = L.hero.circle;
-      return { x: c.cx - c.r, y: c.cy - c.r, w: c.r * 2, h: c.r * 2 };
-    }
-    const xs = L.hero.polygon!.map(p => p[0]);
-    const ys = L.hero.polygon!.map(p => p[1]);
-    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-  })();
+  // 2) 主面料：按外形裁成多边形/圆/拱形，放进包围盒（与画布求交）
+  const moodEnd = layers.length;
+  const shapeBox = heroBox(L.hero);
   const vis = {
     x: Math.max(0, shapeBox.x),
     y: Math.max(0, shapeBox.y),
@@ -1251,13 +1217,7 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   };
   const vw = Math.round(vis.w * S);
   const vh = Math.round(vis.h * S);
-  const shapeSvg = (extra: string) => {
-    if (L.hero.circle) {
-      const c = L.hero.circle;
-      return `<circle cx="${(c.cx - vis.x) * S}" cy="${(c.cy - vis.y) * S}" r="${c.r * S}" ${extra}/>`;
-    }
-    return `<polygon points="${L.hero.polygon!.map(([x, y]) => `${(x - vis.x) * S},${(y - vis.y) * S}`).join(' ')}" ${extra}/>`;
-  };
+  const shapeSvg = (extra: string) => `<path d="${heroPath(L.hero)}" transform="scale(${S}) translate(${-vis.x},${-vis.y})" ${extra}/>`;
   // 大图来源：主面料照片带标签、干净区域小时，如果还有同色的无标签/更大干净区域的照片（调用方挑出的同色候选），改用它
   let heroBuf = input.main;
   let heroA = mainA;
@@ -1287,22 +1247,35 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   layers.push({ input: heroMasked, ...at(vis.x, vis.y) });
 
   // 3) 文字带：半透明深色，只覆盖在主面料形状内
-  const bandTop = (L.band.y - vis.y) * S;
-  layers.push({
-    input: svgBuf(
-      vw,
-      vh,
-      `<defs><clipPath id="c">${shapeSvg('')}</clipPath></defs><rect x="0" y="${bandTop}" width="${vw}" height="${L.band.h * S}" fill="rgb(${bandRgb.join(',')})" fill-opacity="0.74" clip-path="url(#c)"/>`
-    ),
-    ...at(vis.x, vis.y)
-  });
+  if (L.text.mode === 'band') {
+    const bandTop = (L.text.band.y - vis.y) * S;
+    layers.push({
+      input: svgBuf(
+        vw,
+        vh,
+        `<defs><clipPath id="c">${shapeSvg('')}</clipPath></defs><rect x="0" y="${bandTop}" width="${vw}" height="${L.text.band.h * S}" fill="rgb(${bandRgb.join(',')})" fill-opacity="0.74" clip-path="url(#c)"/>`
+      ),
+      ...at(vis.x, vis.y)
+    });
+  }
 
-  // 4) 白描边（折线或圆，画在整张画布上，超出部分自动裁掉）
-  const strokeW = L.outline.width * S;
-  const outlineBody = L.outline.circle
-    ? `<circle cx="${L.outline.circle.cx * S}" cy="${L.outline.circle.cy * S}" r="${L.outline.circle.r * S}" fill="none" stroke="#fff" stroke-width="${strokeW}"/>`
-    : `<polyline points="${L.outline.points!.map(([x, y]) => `${x * S},${y * S}`).join(' ')}" fill="none" stroke="#fff" stroke-width="${strokeW}" stroke-linejoin="miter" stroke-miterlimit="10"/>`;
-  layers.push({ input: svgBuf(W, H, outlineBody), left: 0, top: 0 });
+  // 4) 线条装饰：白描边、细线、胶带（画在整张画布上，超出部分自动裁掉）
+  if (L.lines) {
+    const body = L.lines.replace(/\{INK\}/g, ink).replace(/\{WHITE\}/g, '#FFFFFF');
+    layers.push({ input: svgBuf(W, H, `<g transform="scale(${S})">${body}</g>`), left: 0, top: 0 });
+  }
+  // 满版：面料垫在最底下，氛围图、色卡、文字浮在上面
+  if (L.heroFirst) layers.unshift(...layers.splice(moodEnd));
+
+  // 4.5) 色块面板（文字底板、色卡底板）
+  for (const p of L.panels) {
+    const r = sc(p);
+    layers.push({
+      input: svgBuf(Math.round(r.w), Math.round(r.h), `<rect width="${r.w}" height="${r.h}" rx="${(p.radius || 0) * S}" fill="${panelFill(p)}" fill-opacity="${p.opacity}"/>`),
+      left: Math.round(r.x),
+      top: Math.round(r.y)
+    });
+  }
 
   // 5) 色卡：自动配色时主面料 + 其余，按明度从浅到深排；自选副面料时只放副面料，按选的顺序。白边 + 柔和投影
   const swatchSrc = mainInSwatches
@@ -1310,11 +1283,11 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
         (x, y) => luminanceOf(y.a.color) - luminanceOf(x.a.color)
       )
     : otherA.map(o => ({ buf: o.buf, a: o.a, isMain: false }));
-  const grid = swatchGrid(input.layout, swatchSrc.length);
+  const grid = swatchGrid(L, swatchSrc.length);
   const slots = grid.slots;
   const size = grid.size * S;
   const border = 6 * S;
-  const radius = L.swatch.shape === 'circle' ? size / 2 : 30 * S;
+  const radius = L.swatch.shape === 'circle' ? size / 2 : L.swatch.shape === 'square' ? 8 * S : 30 * S;
   for (let i = 0; i < swatchSrc.length && i < slots.length; i++) {
     const tile = await textureFill(swatchSrc[i].buf, swatchSrc[i].a, size - border * 2, size - border * 2, 0.25 * (grid.size / 198));
     const px = slots[i].x * S;
@@ -1337,6 +1310,18 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
       left: Math.round(px + border),
       top: Math.round(py + border)
     });
+    if (L.swatch.labels) {
+      // 色彩索引：色名 + 色值
+      const hex = swatchSrc[i].a.color;
+      const nm = await renderText(colorNameZh(hex), { role: 'serif', size: 28 * S, weight: 600, color: ink, letterSpacingEm: 0.08 });
+      const hx = await renderText(hex.toUpperCase(), { role: 'sans', size: 20 * S, weight: 500, color: ink, letterSpacingEm: 0.06 });
+      const blockH = nm.height + 8 * S + hx.height;
+      const top = py + (size - blockH) / 2;
+      const gap = 24 * S;
+      const lx = (w: number) => (L.swatch.labels === 'right' ? px + size + gap : px - gap - w);
+      layers.push({ input: nm.buffer, left: Math.round(lx(nm.width)), top: Math.round(top) });
+      layers.push({ input: hx.buffer, left: Math.round(lx(hx.width)), top: Math.round(top + nm.height + 8 * S) });
+    }
   }
 
   // 6) 文字：面料名、说明（真实字体）；型号
@@ -1344,6 +1329,10 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   if (name) {
     const t = await renderText(name, { role: 'serif', size: L.title.size * S, weight: 600, color: textColor, letterSpacingEm: 0.12 });
     layers.push({ input: t.buffer, ...at(L.title.x, L.title.y) });
+    if (L.rule) {
+      const y = L.title.y + t.height / S + 22;
+      layers.push({ input: svgBuf(Math.round(360 * S), Math.round(4 * S), `<rect width="${360 * S}" height="${2 * S}" fill="${textColor}"/>`), ...at(L.desc.x, y) });
+    }
   }
   const desc = input.description.trim();
   if (desc) {
@@ -1357,7 +1346,8 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
   }
   const code = (input.code || '').trim();
   if (code) {
-    const codeColor = input.layout === 'slant' ? (luminanceOf(mainA.color) > 0.6 ? '#1A1A1A' : '#FFFFFF') : lightBg ? '#1A1A1A' : '#FFFFFF';
+    const codeColor =
+      L.code.on === 'hero' ? (luminanceOf(mainA.color) > 0.6 ? '#1A1A1A' : '#FFFFFF') : L.code.on === 'panel' ? panelInk(L.panels[L.code.panel ?? 0]) : lightBg ? '#1A1A1A' : '#FFFFFF';
     const t = await renderText(code, { role: 'sans', size: L.code.size * S, weight: 700, color: codeColor, letterSpacingEm: 0.02 });
     const left = L.code.align === 'right' ? L.code.x * S - t.width : L.code.x * S;
     layers.push({ input: t.buffer, left: Math.round(left), top: Math.round(L.code.y * S) });
@@ -1379,19 +1369,71 @@ export async function composeTextilePoster(input: TextilePosterInput): Promise<T
 }
 
 /** 色卡排布（1–6 块）：圆形、斜切版按版式里的固定槽位先填第一排；六边形版右下一排靠右对齐 */
-export function swatchGrid(layout: TextileLayoutId, count: number): { size: number; slots: Array<{ x: number; y: number }> } {
-  const L = TEXTILE_LAYOUTS[layout];
-  const n = Math.max(0, Math.min(count, TEXTILE_MAX_SWATCHES, L.swatch.slots.length));
-  if (layout === 'hex') return { size: L.swatch.size, slots: rowRight(n, L.swatch.size, 45, 1968, 1185) };
-  return { size: L.swatch.size, slots: L.swatch.slots.slice(0, n) };
+export function swatchGrid(layout: TextileLayoutId | TextileLayoutSpec, count: number): { size: number; slots: Array<{ x: number; y: number }> } {
+  const L = specOf(layout);
+  const n = Math.max(0, Math.min(count, TEXTILE_MAX_SWATCHES));
+  return { size: L.swatch.size, slots: L.swatch.slots(n) };
 }
 
 /** 色卡槽位（兼容旧调用）：见 swatchGrid */
-export function swatchSlotsFor(layout: TextileLayoutId, count: number): Array<{ x: number; y: number }> {
+export function swatchSlotsFor(layout: TextileLayoutId | TextileLayoutSpec, count: number): Array<{ x: number; y: number }> {
   return swatchGrid(layout, count).slots;
 }
 
 /** sharp 的叠加层不能有负偏移；本版式里的叠加层都在画布内，这里只做兜底 */
 function clampLayer(l: OverlayOptions, W: number, H: number): OverlayOptions {
   return { ...l, left: Math.max(0, Math.min(W - 1, l.left || 0)), top: Math.max(0, Math.min(H - 1, l.top || 0)) };
+}
+
+/** 生成版式的底色：derived 取自主面料；light 浅中性色、dark 深色——和主面料明度差不够就换成另一种 */
+export function layoutBackground(mode: TextileLayoutSpec['bg'], mainHex: string, ensureContrast = false): string {
+  const derived = deriveBackground(mainHex);
+  const lm = luminanceOf(mainHex);
+  // 参考图三种版式靠白描边把面料和底色分开，底色保持原样；生成版式多数没有描边，明度太近就把底色推开
+  if (mode === 'derived' && (!ensureContrast || Math.abs(luminanceOf(derived) - lm) >= 0.12)) return derived;
+  const [h, sat] = rgbToHsl(...hexToRgb(mainHex));
+  if (mode === 'derived') {
+    const [, s2, l2] = rgbToHsl(...hexToRgb(derived));
+    const l3 = lm > 0.45 ? Math.max(0.08, l2 - 0.2) : Math.min(0.85, l2 + 0.22);
+    return rgbToHex(...hslToRgb(h, s2, l3));
+  }
+  const light = rgbToHex(...hslToRgb(h, Math.min(0.14, sat * 0.35), 0.9));
+  const dark = rgbToHex(...hslToRgb(h, Math.min(0.3, sat * 0.5), 0.15));
+  const far = (c: string) => Math.abs(luminanceOf(c) - lm) >= 0.15;
+  if (mode === 'light') return far(light) ? light : dark;
+  return far(dark) ? dark : light;
+}
+
+async function roundCorners(img: Buffer, w: number, h: number, r: number): Promise<Buffer> {
+  return sharp(img).ensureAlpha().composite([{ input: svgBuf(w, h, `<rect width="${w}" height="${h}" rx="${r}" fill="#fff"/>`), blend: 'dest-in' }]).png().toBuffer();
+}
+
+/** 手账照片：白边 + 投影 + 轻微旋转 + 顶部一条胶带 */
+async function scrapbookPrint(img: Buffer, r: Rect, angle: number, S: number): Promise<OverlayOptions[]> {
+  const b = 14 * S;
+  const framed = await sharp(img).extend({ top: b, bottom: b, left: b, right: b, background: { r: 255, g: 255, b: 255 } }).png().toBuffer();
+  const fw = Math.round(r.w + b * 2);
+  const fh = Math.round(r.h + b * 2);
+  const rotated = await sharp(framed).rotate(angle, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  const pad = 30 * S;
+  const sw = rotated.info.width + pad * 2;
+  const sh = rotated.info.height + pad * 2;
+  const shadow = svgBuf(
+    sw,
+    sh,
+    `<defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${9 * S}"/></filter></defs><rect x="${sw / 2 - fw / 2}" y="${sh / 2 - fh / 2 + 8 * S}" width="${fw}" height="${fh}" fill="#000" opacity="0.3" filter="url(#s)" transform="rotate(${angle} ${sw / 2} ${sh / 2})"/>`
+  );
+  const tw = Math.min(160 * S, fw * 0.4);
+  const tape = svgBuf(
+    rotated.info.width,
+    rotated.info.height,
+    `<rect x="${rotated.info.width / 2 - tw / 2}" y="${rotated.info.height / 2 - fh / 2 - 16 * S}" width="${tw}" height="${36 * S}" fill="#F3EEE2" opacity="0.8" transform="rotate(${angle} ${rotated.info.width / 2} ${rotated.info.height / 2})"/>`
+  );
+  return [
+    { input: shadow, left: Math.round(cx - sw / 2), top: Math.round(cy - sh / 2) },
+    { input: rotated.data, left: Math.round(cx - rotated.info.width / 2), top: Math.round(cy - rotated.info.height / 2) },
+    { input: tape, left: Math.round(cx - rotated.info.width / 2), top: Math.round(cy - rotated.info.height / 2) }
+  ];
 }

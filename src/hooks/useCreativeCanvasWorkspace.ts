@@ -3,6 +3,7 @@ import { Node, Edge, useNodesState, useEdgesState } from '@xyflow/react';
 import { CreativeProject, ProductVisualDNA, AgentRun, ImageAttachment } from '../types';
 import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX } from '../types/creativeCanvas';
 import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget, TEXTILE_MAX_SECONDARY, getPanelSecondaries } from '../utils/textilePalette';
+import { newLayoutSeed, pickTextileLayoutStyles, textileLayoutName } from '../utils/textileLayoutStyles';
 import { compressImageForUpload } from '../utils/imageCompress';
 import { buildFixedPosterCopy } from '../utils/posterCopy';
 import { locateDetailTextEdits, locateTextEditTarget } from '../utils/posterTextLocate';
@@ -4294,6 +4295,12 @@ export function useCreativeCanvasWorkspace(
       return false;
     }
     const layout: 'slant' | 'hex' | 'circle' = params?.textileLayout || 'slant';
+    // 点名了版式骨架（或要随机排版）就用生成版式；否则斜切等参考图版式
+    const layoutStyle: string | undefined = params?.textileLayoutStyle
+      || (params?.textileLayoutRandom
+        ? pickTextileLayoutStyles(1, nodes.map(n => (n.data as any)?.templatePoster).filter((x: any) => x?.template === 'C' && x.layoutStyle).map((x: any) => x.layoutStyle))[0]
+        : undefined);
+    const layoutSeed = layoutStyle ? newLayoutSeed() : undefined;
 
     templatePosterRunningRef.current.add(lockKey);
     setTemplatePosterRunningIds(Array.from(templatePosterRunningRef.current));
@@ -4336,7 +4343,7 @@ export function useCreativeCanvasWorkspace(
           Array.from({ length: moodCount }, (_, i) =>
             retryOnce(() =>
               textilePostJson('/api/poster-templates/textile/mood', {
-                concept, index: i, count: moodCount, layout, mainColor,
+                concept, index: i, count: moodCount, layout, layoutStyle, layoutSeed, mainColor,
                 model: selectedModel || undefined, resolution: selectedResolution || '2K'
               }).then(r => persistGeneratedImage(r.imageDataUrl, '面料色卡海报氛围图'))
             )
@@ -4368,6 +4375,8 @@ export function useCreativeCanvasWorkspace(
         mainInSwatches: !manualSwatches,
         moodImages: moodUrls,
         layout,
+        layoutStyle,
+        layoutSeed,
         name,
         description,
         code,
@@ -4410,6 +4419,8 @@ export function useCreativeCanvasWorkspace(
             templatePoster: {
               template: 'C',
               layout,
+              layoutStyle,
+              layoutSeed,
               name,
               description,
               code,
@@ -4444,7 +4455,7 @@ export function useCreativeCanvasWorkspace(
         nodeId: resultNodeId,
         withText: true,
         source: 'poster',
-        detail: `${layout === 'hex' ? '六边形版' : layout === 'circle' ? '圆形版' : '斜切版'} · 主面料 ${main.name} · ${manualSwatches ? `${swatchAssets.length} 块副面料色卡` : `${swatchAssets.length + 1} 块色卡`} / 想换版式、改名称说明、换底色直接告诉我`
+        detail: `${textileLayoutName({ layout, layoutStyle })} · 主面料 ${main.name} · ${manualSwatches ? `${swatchAssets.length} 块副面料色卡` : `${swatchAssets.length + 1} 块色卡`} / 想换版式、改名称说明、换底色直接告诉我`
       });
       return true;
     } catch (err: any) {
@@ -4500,6 +4511,20 @@ export function useCreativeCanvasWorkspace(
     const warnings: string[] = [];
     try {
       const layout: 'slant' | 'hex' | 'circle' = params?.textileLayout || tp.layout || 'slant';
+      // 这次要排的版式：随机排版出 1–3 张不同骨架；点名骨架出 1 张；点名参考图版式就回到参考图版式；都没说就沿用原来的
+      type LayoutRun = { layout: 'slant' | 'hex' | 'circle'; layoutStyle?: string; layoutSeed?: number };
+      const runs: LayoutRun[] = (() => {
+        if (params?.textileLayoutRandom) {
+          const recent = nodes
+            .map(n => (n.data as any)?.templatePoster)
+            .filter((x: any) => x?.template === 'C' && x.layoutStyle)
+            .map((x: any) => x.layoutStyle as string);
+          return pickTextileLayoutStyles(params.textileLayoutRandom, [...recent, ...(tp.layoutStyle ? [tp.layoutStyle] : [])]).map(style => ({ layout, layoutStyle: style, layoutSeed: newLayoutSeed() }));
+        }
+        if (params?.textileLayoutStyle) return [{ layout, layoutStyle: params.textileLayoutStyle, layoutSeed: newLayoutSeed() }];
+        if (params?.textileLayout) return [{ layout: params.textileLayout }];
+        return [{ layout, layoutStyle: tp.layoutStyle, layoutSeed: tp.layoutSeed }];
+      })();
       let mainImage: string = tp.mainImage;
       let mainName: string = tp.mainName;
       let swatchImages: string[] = [...(tp.swatchImages || [])];
@@ -4558,7 +4583,7 @@ export function useCreativeCanvasWorkspace(
           Array.from({ length: params.textileMoods }, (_, i) =>
             retryOnce(() =>
               textilePostJson('/api/poster-templates/textile/mood', {
-                concept, index: i, count: params.textileMoods, layout, mainColor: tp.mainColor, variation: params.textileMoodVariation ? 1 : 0,
+                concept, index: i, count: params.textileMoods, layout, layoutStyle: runs[0].layoutStyle, layoutSeed: runs[0].layoutSeed, mainColor: tp.mainColor, variation: params.textileMoodVariation ? 1 : 0,
                 model: selectedModel || undefined, resolution: selectedResolution || '2K'
               }).then(r => persistGeneratedImage(r.imageDataUrl, '面料色卡海报氛围图'))
             )
@@ -4579,18 +4604,25 @@ export function useCreativeCanvasWorkspace(
         });
         cutoutImage = await persistGeneratedImage(r.imageDataUrl, '面料色卡海报抠图人物');
       }
-      finishTaskCard(taskId, 'running', '重新排版…');
+      finishTaskCard(taskId, 'running', runs.length > 1 ? `重新排版 ${runs.length} 张…` : '重新排版…');
 
       const bgColor: string | null = params?.textileBg ?? tp.bgColor ?? null;
       // 换了主面料后原来手动指定的底色不再适用，除非这次又指定了
       const effectiveBg = newMain && newMain.name !== tp.mainName && !params?.textileBg ? null : bgColor;
+      let lastNodeId = '';
+      const version = Number((target.data as any).version || 1) + 1;
+      for (let k = 0; k < runs.length; k++) {
+      const run = runs[k];
+      if (runs.length > 1) finishTaskCard(taskId, 'running', `重新排版 ${k + 1}/${runs.length}：${textileLayoutName(run)}…`);
       const composed = await textilePostJson('/api/poster-templates/textile/compose', {
         mainImage,
         heroImages,
         swatchImages,
         mainInSwatches,
         moodImages: moods,
-        layout,
+        layout: run.layout,
+        layoutStyle: run.layoutStyle,
+        layoutSeed: run.layoutSeed,
         name,
         description,
         code,
@@ -4601,15 +4633,15 @@ export function useCreativeCanvasWorkspace(
       });
       const posterUrl = await persistGeneratedImage(composed.imageDataUrl, '面料色卡海报');
 
-      const resultNodeId = `template-poster-c-${Date.now()}`;
+      const resultNodeId = `template-poster-c-${Date.now()}-${k}`;
+      lastNodeId = resultNodeId;
       const base = target.position || { x: 100, y: 100 };
-      const version = Number((target.data as any).version || 1) + 1;
       setNodes(prev => [
         ...prev,
         {
           id: resultNodeId,
           type: 'generatedImageNode',
-          position: { x: base.x + 460, y: base.y + 20 },
+          position: { x: base.x + 460, y: base.y + 20 + k * 620 },
           data: {
             ...(target.data as any),
             screenTitle: name,
@@ -4622,7 +4654,9 @@ export function useCreativeCanvasWorkspace(
             reviewStatus: 'pendingReview',
             templatePoster: {
               ...tp,
-              layout,
+              layout: run.layout,
+              layoutStyle: run.layoutStyle,
+              layoutSeed: run.layoutSeed,
               name,
               description,
               code,
@@ -4658,16 +4692,17 @@ export function useCreativeCanvasWorkspace(
           style: { stroke: '#B28C5A', strokeWidth: 2, strokeDasharray: '6 4' }
         }
       ]);
-      const all = [...warnings, ...(Array.isArray(composed.warnings) ? composed.warnings : [])];
-      finishTaskCard(taskId, 'done', all.length ? `已完成，${all.join('；')}` : '已完成，修改版已加入画布', { nodeId: resultNodeId });
+      if (Array.isArray(composed.warnings)) composed.warnings.forEach((w: string) => !warnings.includes(w) && warnings.push(w));
       postImageResultToChat({
         imageUrl: posterUrl,
         title: `面料色卡海报 · ${name} · v${version}`,
         nodeId: resultNodeId,
         withText: true,
         source: 'poster',
-        detail: `${layout === 'hex' ? '六边形版' : layout === 'circle' ? '圆形版' : '斜切版'} · 沿用已有面料重新排版`
+        detail: `${textileLayoutName(run)} · 沿用已有面料重新排版${run.layoutStyle ? '（不满意可以再点「随机排版」）' : ''}`
       });
+      }
+      finishTaskCard(taskId, 'done', warnings.length ? `已完成，${warnings.join('；')}` : runs.length > 1 ? `已完成，${runs.length} 张不同版式已加入画布` : '已完成，修改版已加入画布', { nodeId: lastNodeId });
       return true;
     } catch (err: any) {
       finishTaskCard(taskId, 'failed', err?.message || '修改面料色卡海报失败');

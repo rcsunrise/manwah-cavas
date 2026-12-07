@@ -24,6 +24,8 @@
 ## 面料色卡海报（模板 C，server/services/posterTemplate/textilePoster.ts + textileConcept.ts，路由 /api/poster-templates/textile/*）
 - 和“沙发面料海报”（fabric*，模板 B）不是一回事：这个是纯面料——本地面料文件夹里选一款做主色，同文件夹自动配色，大面料特写 + 名称说明 + 色卡 + 氛围图拼块。
 - 三种版式 slant 斜切 / hex 六边形 / circle 圆形，坐标全在 TEXTILE_LAYOUTS；画布 2000×1414。底色 deriveBackground 取自主面料，文字是真实字体。
+- 版式描述统一成 TextileLayoutSpec（textileLayouts.ts）：主面料形状、线条装饰、面板、文字、氛围图拼法、色卡槽位、底色倾向。参考图三种是固定 spec（输出与重构前逐像素一致）；另有 9 种生成骨架（editorial / immersive / central / cinematic / organic / scrapbook / bento / gallery / index），style + seed 决定镜像、形状、底色、装饰，同一 seed 可复现，存在 templatePoster.layoutStyle / layoutSeed。新增骨架后跑 server/__tests__/textileLayouts.test.ts（40 个种子 × 色卡 1/3/6 块：出界、互相压住、压住主面料都会报）；前端名单 src/utils/textileLayoutStyles.ts 要和服务端一致（有测试）。
+- 随机排版：海报“再次生成”菜单里“随机排版 / 随机排版 ×3”（textile_edit 的 textileLayoutRandom），从本画布最近没用过的骨架里挑；对话里点名风格用 textileLayoutStyle。只重新排版、不扣点。生成骨架里底色和主面料明度太近会自动推开（参考图三种不动）。
 - analyzeFabric 自动避开面料样卡照片上的白色标签纸，取与标签同色的干净区域；标签型号由视觉模型在 /textile/concept 里读出。
 - compose 不出图不扣点；生成时氛围图默认 AI 出 3 张（textileMoods 不填=3，每张 5000 点 = ￥0.5，确认卡片写明），textileMoods=0 改用面料特写，textileMoodUrls 用用户发的图。
 - 氛围拼贴（moodCollage）：compose 前用视觉模型定位每张图里的人物，有人物的做底图、裁切保住人物、小图避开人物；避不开就改成并排拼贴。大图/色卡按纹理尺度取图（textureFill），颗粒与参考图一致。

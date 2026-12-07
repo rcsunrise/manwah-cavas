@@ -1,5 +1,6 @@
 // 智能体动作协议：模型在回复末尾附加 <agent_actions>{...}</agent_actions>，前端解析为追问 / 计划 / 下一步卡片。
 // 模型不直接执行任何操作；计划卡需用户确认后，由前端调用已有的画布能力执行。
+import { isTextileLayoutStyle, textileLayoutName, TEXTILE_LAYOUT_STYLES } from './textileLayoutStyles';
 import {
   AgentActionId,
   AgentActionOption,
@@ -143,6 +144,9 @@ function normalizeParams(raw: any): AgentActionParams | undefined {
     if (moods.length) params.fabricMoods = moods;
   }
   if (raw.textileLayout === 'slant' || raw.textileLayout === 'hex' || raw.textileLayout === 'circle') params.textileLayout = raw.textileLayout;
+  if (isTextileLayoutStyle(raw.textileLayoutStyle)) params.textileLayoutStyle = raw.textileLayoutStyle;
+  const lr = Number(raw.textileLayoutRandom);
+  if (Number.isInteger(lr) && lr >= 1 && lr <= 3) params.textileLayoutRandom = lr;
   const mv = Number(raw.textileMoodVariant);
   if (raw.textileMoodVariant !== undefined && raw.textileMoodVariant !== null && Number.isInteger(mv) && mv >= 0 && mv <= 99) params.textileMoodVariant = mv;
   if (raw.textileMoodVariation === true) params.textileMoodVariation = true;
@@ -329,7 +333,11 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
   }
   if (actionId === 'textile_poster' || actionId === 'textile_edit') {
     const edit = actionId === 'textile_edit';
-    if (params?.textileLayout) items.push({ label: edit ? '换版式' : '版式', value: TEXTILE_LAYOUT_LABELS[params.textileLayout] });
+    const styleName = TEXTILE_LAYOUT_STYLES.find(s => s.id === params?.textileLayoutStyle);
+    if (params?.textileLayoutRandom) {
+      items.push({ label: '随机排版', value: `出 ${params.textileLayoutRandom} 张，从 ${TEXTILE_LAYOUT_STYLES.length} 种版式骨架里挑本画布最近没用过的${params.textileLayoutRandom > 1 ? '、彼此不同' : ''}；面料、氛围图、文字都不变` });
+    } else if (styleName) items.push({ label: edit ? '换版式' : '版式', value: `${styleName.name}版（${styleName.hint}；细节随机）` });
+    else if (params?.textileLayout) items.push({ label: edit ? '换版式' : '版式', value: TEXTILE_LAYOUT_LABELS[params.textileLayout] });
     else if (!edit) items.push({ label: '版式', value: '斜切版（可随时在对话里换成六边形版、圆形版）' });
     if (params?.textileMoodVariant !== undefined) items.push({ label: '氛围图排布', value: '换一种拼贴组合（只重新排版）' });
     if (params?.textileMoodStyle === 'cutout') items.push({ label: '氛围图风格', value: params.textileCutoutAi ? '人物抠图加白边压在拼贴上：AI 新出 1 张白底全身人物再抠图，约 ￥0.5' : '人物抠图加白边压在拼贴上：从现有氛围图里抠人物，不扣点（背景太杂会抠不出来）' });
@@ -492,7 +500,7 @@ export function buildCanvasSummary(input: {
   if (textiles.length > 0) {
     const desc = textiles.map(n => {
       const tp = n.data.templatePoster;
-      return `${n.id}（${tp.layout === 'hex' ? '六边形版' : tp.layout === 'circle' ? '圆形版' : '斜切版'}；主面料 ${tp.mainName || '未知'}；${tp.mainInSwatches === false ? `${tp.swatchNames?.length || 0} 块色卡（都是自选副面料，主面料只做大图）` : `${(tp.swatchNames?.length || 0) + 1} 块色卡`}；名称「${tp.name || ''}」；型号${tp.code || '无'}；底色 ${tp.bgColor || '自动'}；${tp.moods?.length ? `${tp.moods.length} 张氛围图` : '无氛围图'}）`;
+      return `${n.id}（${textileLayoutName(tp)}；主面料 ${tp.mainName || '未知'}；${tp.mainInSwatches === false ? `${tp.swatchNames?.length || 0} 块色卡（都是自选副面料，主面料只做大图）` : `${(tp.swatchNames?.length || 0) + 1} 块色卡`}；名称「${tp.name || ''}」；型号${tp.code || '无'}；底色 ${tp.bgColor || '自动'}；${tp.moods?.length ? `${tp.moods.length} 张氛围图` : '无氛围图'}）`;
     });
     lines.push(`- 画布上的面料色卡海报（可用 textile_edit 修改，nodeId 用前面的 id）：${desc.join('；')}`);
   }

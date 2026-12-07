@@ -132,7 +132,7 @@ describe('版式', () => {
             expect(Math.abs(a.x - b.x) >= g.size || Math.abs(a.y - b.y) >= g.size).toBe(true);
           }
         if (id === 'circle') {
-          const c = L.hero.circle!;
+          const c = L.hero as { cx: number; cy: number; r: number };
           for (const s of g.slots) expect(Math.hypot(s.x + g.size / 2 - c.cx, s.y + g.size / 2 - c.cy)).toBeGreaterThan(c.r + g.size / 2);
         }
       }
@@ -264,7 +264,7 @@ describe('moodCollage（氛围图拼贴）', () => {
   });
 
   it('圆形版的小图放在大圆右边，不被大圆盖住', () => {
-    const c = TEXTILE_LAYOUTS.circle.hero.circle!;
+    const c = TEXTILE_LAYOUTS.circle.hero as { cx: number; cy: number; r: number };
     moodCollage('circle', 4).slice(1).forEach(r => {
       // 小图左上角在圆外
       expect(Math.hypot(r.x - c.cx, r.y - c.cy)).toBeGreaterThan(c.r);

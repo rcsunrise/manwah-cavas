@@ -156,6 +156,10 @@ export type AgentActionId =
 export interface AgentActionParams {
   /** 面料色卡海报：版式（slant 斜切 / hex 六边形 / circle 圆形） */
   textileLayout?: 'slant' | 'hex' | 'circle';
+  /** 面料色卡海报：指定一种生成版式骨架（editorial 时尚杂志 / immersive 满版沉浸 / central 中轴主体 / cinematic 横向分镜 / organic 圆形拱形 / scrapbook 设计手账 / bento 模块格子 / gallery 美术馆留白 / index 色彩索引），骨架内细节随机 */
+  textileLayoutStyle?: string;
+  /** 随机排版：出几张（1–3），从本画布最近没用过的骨架里挑；内容不变、只重新排版、不扣点 */
+  textileLayoutRandom?: number;
   /** 氛围图拼贴摆法变体（0 起；换一种组合 +1，只重新排版不扣点） */
   textileMoodVariant?: number;
   /** 重出氛围图时要求换人物/场景/机位 */

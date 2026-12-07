@@ -20,7 +20,7 @@ import {
 } from '../services/posterTemplate/posterFilm';
 import { buildFabricPillowPrompt, FABRIC_SOFA_PROMPT, generateFabricConcept, sanitizeFabricConcept } from '../services/posterTemplate/fabricConcept';
 import { generateTextileConcept, sanitizeTextileConcept } from '../services/posterTemplate/textileConcept';
-import { composeTextilePoster, deriveBackground, TEXTILE_MAX_SWATCHES, textileLayoutOf, textileMoodAspectFor } from '../services/posterTemplate/textilePoster';
+import { composeTextilePoster, deriveBackground, resolveTextileLayout, TEXTILE_MAX_SWATCHES, textileLayoutOf, textileMoodAspectFor } from '../services/posterTemplate/textilePoster';
 import {
   centerSquare,
   composeFabricPoster,
@@ -939,7 +939,7 @@ router.post('/textile/concept', async (req: AuthenticatedRequest, res: Response)
 
 router.post('/textile/mood', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { concept: rawConcept, index, count, layout, mainColor, model, resolution, variation, kind } = req.body || {};
+    const { concept: rawConcept, index, count, layout, layoutStyle, layoutSeed, mainColor, model, resolution, variation, kind } = req.body || {};
     if (!rawConcept) return res.status(400).json({ success: false, error: { message: '缺少海报概念 concept' } });
     const concept = sanitizeTextileConcept(rawConcept, typeof mainColor === 'string' ? mainColor : undefined);
     const i = Number(index);
@@ -960,7 +960,7 @@ router.post('/textile/mood', async (req: AuthenticatedRequest, res: Response) =>
       prompt:
         concept.moodPrompts[i % concept.moodPrompts.length] +
         (Number(variation) > 0 ? '。请换一个与常见构图明显不同的人物、场景和机位，色调仍与面料协调，不要出现文字和水印。' : ''),
-      aspectRatio: textileMoodAspectFor(textileLayoutOf(layout), total, i),
+      aspectRatio: textileMoodAspectFor(resolveTextileLayout(layout, layoutStyle, layoutSeed), total, i),
       model,
       resolution
     });
@@ -972,7 +972,7 @@ router.post('/textile/mood', async (req: AuthenticatedRequest, res: Response) =>
 
 router.post('/textile/compose', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { mainImage, heroImages, swatchImages, moodImages, layout, name, description, code, bgColor, outputScale, moodVariant, moodStyle, cutoutImage, mainInSwatches } = req.body || {};
+    const { mainImage, heroImages, swatchImages, moodImages, layout, layoutStyle, layoutSeed, name, description, code, bgColor, outputScale, moodVariant, moodStyle, cutoutImage, mainInSwatches } = req.body || {};
     const main = await loadImage(mainImage, '主面料图');
     const heroAlternatives = await Promise.all((Array.isArray(heroImages) ? heroImages.slice(0, 3) : []).map((u: unknown, i: number) => loadImage(u, `同色面料图${i + 1}`)));
     const swatchList: unknown[] = Array.isArray(swatchImages) ? swatchImages.slice(0, mainInSwatches === false ? TEXTILE_MAX_SWATCHES : TEXTILE_MAX_SWATCHES - 1) : [];
@@ -1000,6 +1000,8 @@ router.post('/textile/compose', async (req: AuthenticatedRequest, res: Response)
     const cutoutPerson = moodStyle === 'cutout' && isAllowedImageSource(cutoutImage) ? await loadImage(cutoutImage, '人物图') : undefined;
     const result = await composeTextilePoster({
       layout: textileLayoutOf(layout),
+      layoutStyle: typeof layoutStyle === 'string' ? layoutStyle : undefined,
+      layoutSeed: Number.isFinite(Number(layoutSeed)) ? Math.floor(Number(layoutSeed)) : undefined,
       main,
       heroAlternatives,
       swatches,
