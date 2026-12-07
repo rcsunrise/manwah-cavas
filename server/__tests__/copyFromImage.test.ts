@@ -11,6 +11,15 @@ describe('海报文案反推', () => {
     expect(copyPrompt('detail', '', { detailCount: 6 })).toContain('两个 4 字短语');
   });
 
+  it('学同行沙发海报：细节标题要写出部位名，不要意象化', () => {
+    const p = copyPrompt('detail', '');
+    expect(p).toContain('部位名一定要出现');
+    expect(p).toContain('扶手、靠背、头枕');
+    expect(p).not.toContain('不要直白的部位名称');
+    // 主文案：副标题逗号两短句、不要句号
+    expect(copyPrompt('main', '')).toContain('一个逗号分成两个短句');
+  });
+
   it('模型和智能体对话默认的一致（gpt-6 → gpt-6-astra 优先）', () => {
     expect(COPY_MODELS[0]).toBe('gpt-6-astra');
   });
@@ -21,6 +30,7 @@ describe('海报文案反推', () => {
     expect(Array.from(r!.subtitle).length).toBeLessThanOrEqual(COPY_LIMITS.subtitle);
     expect(Array.from(r!.inspiration).length).toBeLessThanOrEqual(COPY_LIMITS.inspiration);
     expect(parseMainCopy('没有 JSON')).toBeNull();
+    expect(parseMainCopy('{"name":"月弧","subtitle":"于静谧之间，安放从容。","inspiration":"x"}')!.subtitle).toBe('于静谧之间，安放从容');
   });
 
   it('细节文案：标题只留汉字，正文短语用“ · ”连接', () => {
