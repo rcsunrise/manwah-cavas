@@ -121,11 +121,12 @@ function sendError(res: Response, err: any, fallback: string) {
  */
 router.post('/copy-from-image', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { image, hints, kind, hasDetailPhoto, detailCount } = req.body || {};
+    const { image, hints, kind, hasDetailPhoto, detailCount, siblings } = req.body || {};
     const buf = await loadImage(image, kind === 'detail' && hasDetailPhoto ? '细节图' : '产品图');
     const r = await copyFromImage({
       kind: kind === 'detail' ? 'detail' : 'main',
       image: buf,
+      siblings: Array.isArray(siblings) ? siblings.filter((x: unknown) => typeof x === 'string').slice(0, 6) : [],
       hints: typeof hints === 'string' ? hints : '',
       hasDetailPhoto: Boolean(hasDetailPhoto),
       detailCount: Number(detailCount) || 3,

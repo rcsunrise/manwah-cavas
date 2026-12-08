@@ -559,7 +559,7 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
                       value={posterCopy.details?.[i]?.desc || ''}
                       maxLength={POSTER_COPY_LIMITS.detailDesc}
                       placeholder="正文"
-                      title={`细节 ${i + 1} 正文（≤${POSTER_COPY_LIMITS.detailDesc} 字，建议“功能 · 工艺 · 情绪”三个短语），空着由 AI 写`}
+                      title={`细节 ${i + 1} 正文（≤${POSTER_COPY_LIMITS.detailDesc} 字，建议一两句话：看得见的造型 → 体感 → 生活里的感受），空着由 AI 写`}
                       onClick={e => e.stopPropagation()}
                       onChange={e => setDetailCopy(i, 'desc', e.target.value)}
                     />

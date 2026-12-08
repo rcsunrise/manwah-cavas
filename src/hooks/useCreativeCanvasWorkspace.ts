@@ -3313,7 +3313,11 @@ export function useCreativeCanvasWorkspace(
         hints,
         kind: target.kind,
         hasDetailPhoto,
-        detailCount: Math.max(3, slots.length)
+        detailCount: Math.max(3, slots.length),
+        // 其他格已写的正文：让这一格换个说法和生活片刻，不和别的格重复
+        siblings: target.kind === 'detail'
+          ? (copy.details || []).filter((_, i) => i !== target.index).map(x => String(x?.desc || '').trim()).filter(Boolean)
+          : []
       });
       const latest: ProductPosterCopy = ((nodesRef.current || nodes).find(n => n.id === nodeId)?.data as any)?.posterCopy || {};
       if (target.kind === 'main') {
