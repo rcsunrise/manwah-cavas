@@ -90,19 +90,39 @@ export function pickCoffeeTableCandidates(usedIds: string[], n = 3, random: () =
     .map(x => x.s);
 }
 
-const PLACEMENT = [
-  '摆放：在沙发正前方、离沙发约一臂距离（像客厅里正常摆放），茶几高度低于沙发坐面，整体长度约为沙发的一半到三分之二，不要离沙发很远，不要挡住沙发的扶手和底部。',
+/**
+ * 茶几摆放（出图用）：按日常客厅的正常摆法。
+ * 以前只写“不要挡住扶手和底部”，三分之四侧前方低机位下茶几放正前方难免挡一点底座，
+ * 模型就把茶几往侧面挪，甚至挪到沙发外侧（12-08 查 48 张主场景约 8 张这样）。
+ */
+export const TABLE_PLACEMENT =
+  '摆放（按日常客厅的正常摆法，最重要）：茶几在沙发正前方，长边和沙发平行，离沙发约一臂距离；茶几中心对准沙发中段（有功能位打开时，对准没打开的那几个座位的中间），左右两端都不超出沙发两侧扶手的外沿——不要挪到扶手前面，更不要挪到沙发外侧。茶几高度低于沙发坐面，长度约为沙发的一半到三分之二，不要离沙发很远。脚托打开时，脚托前方留出约半臂的空地，茶几不压住脚托。透视上茶几挡住一小段沙发底座是正常的，只是不要挡住扶手正面和伸出的脚托。';
+
+/** 单椅：配小茶几或边几放在侧前方（正前方会撞上脚托） */
+export const SINGLE_SEAT_TABLE_PLACEMENT =
+  '摆放：单椅配一张小茶几或边几，放在椅子侧前方、离椅子约半臂，高度低于坐面，像日常客厅里椅子旁的小几；不挡住扶手正面和伸出的脚托，不要离椅子很远。';
+
+/** 构思用：位置交给出图时的固定规则，构思只写材质和造型（模型自己写“略偏左避开脚托”会把茶几带偏） */
+export const CONCEPT_TABLE_PLACEMENT =
+  '茶几的位置出图时按固定规则摆（沙发正前方居中、不超出沙发两端）：scene 和 props 里只写茶几的材质和造型，不要写它放在哪、往哪边偏、怎么避让脚托或扶手。';
+
+export function tablePlacement(singleSeat?: boolean): string {
+  return singleSeat ? SINGLE_SEAT_TABLE_PLACEMENT : TABLE_PLACEMENT;
+}
+
+const TABLE_LOOK = [
   '风格：现代轻奢，天然大理石或洞石的纹理清晰真实，台面厚实、边缘圆润，金属部分是拉丝黄铜、古铜或香槟金（不要亮黄色），做工精致。',
   '茶几上最多一两件小摆件（花器、书、托盘），不要堆满；不要细金属框架、朴素厚木板、玻璃台面那类普通款，也不要怪石或艺术装置。'
 ].join('\n');
 
-/** 出图用：已经定下的那一款 */
-export function coffeeTableRule(style?: CoffeeTableStyle): string {
+/** 已经定下的那一款；placement 默认是出图用的摆放规则，构思时传 CONCEPT_TABLE_PLACEMENT */
+export function coffeeTableRule(style?: CoffeeTableStyle, placement: string = TABLE_PLACEMENT): string {
   return [
     style
       ? `茶几用这一款：${style.label}——${style.brief}。石材颜色可以按场景微调，和沙发、场景配色协调。`
       : '茶几：现代轻奢大理石茶几（卵石形或圆角台面、厚实石材、黄铜或深色底座，可以是两三个高低错落的组合）。',
-    PLACEMENT
+    placement,
+    TABLE_LOOK
   ].join('\n');
 }
 
@@ -111,6 +131,27 @@ export function coffeeTableCandidatesRule(candidates: CoffeeTableStyle[]): strin
   return [
     '从下面几款里挑一款和场景配色、命名最协调的，tableStyle 填它的 id：',
     ...candidates.map(s => `- ${s.id}｜${s.label}：${s.brief}`),
-    PLACEMENT
+    CONCEPT_TABLE_PLACEMENT,
+    TABLE_LOOK
   ].join('\n');
+}
+
+const OFFSET_WORDS = /不遮|不挡|偏左|偏右|偏向|偏移|错开|错位|侧移|左移|右移|向左|向右|避开|避让|让开|侧旁|旁侧|一侧/;
+
+/**
+ * 旧构思（和模型没听话时）的场景里写了“茶几略向左错开脚托”这类话：出图前把提到茶几的句子里
+ * 带偏移 / 避让字眼的分句去掉，位置只听 TABLE_PLACEMENT。
+ */
+export function stripTableOffset(text: string): string {
+  if (!/茶几/.test(text) || !OFFSET_WORDS.test(text)) return text;
+  return text
+    .split(/(?<=[。；;])/)
+    .map(sentence => {
+      if (!/茶几/.test(sentence)) return sentence;
+      const end = /[。；;]$/.test(sentence) ? sentence.slice(-1) : '';
+      const body = end ? sentence.slice(0, -1) : sentence;
+      const kept = body.split(/[，,]/).filter(c => !OFFSET_WORDS.test(c));
+      return kept.length ? kept.join('，') + end : '';
+    })
+    .join('');
 }

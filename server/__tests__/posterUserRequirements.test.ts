@@ -28,7 +28,8 @@ describe('场景：整体明亮，不再自动轮换到夜景 / 星空', () => {
   it('构思和出图提示词要求明亮、常规茶几贴近沙发', () => {
     const prompt = buildConceptPrompt({});
     expect(prompt).toContain('整体明亮通透');
-    expect(prompt).toContain('不要离沙发很远');
+    // 茶几位置交给出图时的固定规则，构思只写材质和造型
+    expect(prompt).toContain('scene 和 props 里只写茶几的材质和造型');
     expect(prompt).not.toContain('夜晚星光');
     const hero = buildTemplateAHeroPrompt(sanitizeConcept({ name: '苔痕' }));
     expect(hero).toContain('不要夜景');

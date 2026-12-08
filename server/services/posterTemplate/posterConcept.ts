@@ -5,7 +5,7 @@ import { chatCompletionText } from './chatFallback';
 import { COPY_TONE, DETAIL_TITLE_RULE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule } from './sofaCopyStyle';
 import { findSceneDirection, namesCollide, pickSceneCandidates, SceneDirection } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
-import { coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates } from './coffeeTables';
+import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
 import { CatalogCoffeeTable, catalogCandidatesRule, catalogTableHeroRule, CoffeeTableSeries, findCatalogTable } from './coffeeTableCatalog';
 
 
@@ -404,7 +404,7 @@ function tableRuleFor(input: PosterConceptInput): string {
     const used = (input.used || []).map(u => u.tableStyle).filter((x): x is string => Boolean(x));
     return catalogCandidatesRule(input.tableCatalog.series, input.tableCatalog.items, used);
   }
-  return input.tableStyle || !input.tableCandidates?.length ? coffeeTableRule(input.tableStyle) : coffeeTableCandidatesRule(input.tableCandidates);
+  return input.tableStyle || !input.tableCandidates?.length ? coffeeTableRule(input.tableStyle, CONCEPT_TABLE_PLACEMENT) : coffeeTableCandidatesRule(input.tableCandidates);
 }
 
 function functionEffectBlock(input: PosterConceptInput): string {
@@ -522,7 +522,7 @@ ${SOFA_EYE}
   "secondProduct": 0,
   "productExtras": "",
   "singleSeat": "产品是不是单椅（只有一个座位，如单人沙发、功能单椅、休闲椅），true 或 false",
-  "scene": "把上面五项连成一段完整的画面描述，180–300 字，给摄影师看。不要描述沙发本身的造型（以产品图为准），不要出现任何文字或标牌。",
+  "scene": "把上面五项连成一段完整的画面描述，180–300 字，给摄影师看。不要描述沙发本身的造型（以产品图为准），不要写茶几放在哪、往哪边偏（出图时按固定规则摆），不要出现任何文字或标牌。",
   "tableStyle": "从茶几候选或茶几目录里挑中的 id（没有候选时输出空字符串）",
   "functionOpen": "产品图里功能位是否打开（脚踏伸出 / 靠背后仰 / 头枕升起），true 或 false",
   "person": "只有用户明确要求人物时才写，20–40 字，如“一位穿浅色针织衫的年轻女性半躺在打开的功能位上看书”；默认空字符串",
@@ -933,7 +933,8 @@ export function buildTemplateAHeroPrompt(
 ): string {
   const side = concept.titleSide === 'right' ? '右' : '左';
   // 旧概念没有 pillows 字段：按 DNA 判断是不是单椅
-  const pillows = concept.pillows ?? !(concept.singleSeat || isSingleSeatDna(dna));
+  const singleSeat = Boolean(concept.singleSeat || isSingleSeatDna(dna));
+  const pillows = concept.pillows ?? !singleSeat;
   const hasEffects = Boolean(concept.functionEffects?.length);
   const clean = (t: string) => (hasEffects ? stripEffectMentions(t) : t);
   const catalogTable = findCatalogTable(concept.tableStyle);
@@ -954,7 +955,7 @@ export function buildTemplateAHeroPrompt(
     concept.vista ? `远景：${concept.vista}` : '',
     concept.palette ? `配色：${concept.palette}` : '',
     concept.lighting ? `光线：${concept.lighting}` : '',
-    concept.props ? `道具：${clean(pillows ? concept.props : stripPillowMentions(concept.props))}` : ''
+    concept.props ? `道具：${stripTableOffset(clean(pillows ? concept.props : stripPillowMentions(concept.props)))}` : ''
   ].filter(Boolean);
 
   return `高端家具品牌商业海报的主场景摄影，主题「${concept.name}」：${concept.idea}
@@ -975,7 +976,7 @@ ${
 `
       : ''
   }[场景]
-${clean(pillows ? concept.scene : stripPillowMentions(concept.scene))}
+${stripTableOffset(clean(pillows ? concept.scene : stripPillowMentions(concept.scene)))}
 ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 [背景是这张图的重点]
 这是一张开阔的大场景海报：背景不能是一面平墙、封闭的室内房间或普通客厅。标志性主体（建筑结构或自然地貌）要大、要占据画面上半部，并向远处延伸出纵深；一直能看到地平线或天空。
@@ -989,7 +990,8 @@ ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 [抱枕]
 ${pillows ? PILLOW_RULE : NO_PILLOW_RULE}
 [茶几]
-${catalogTable ? catalogTableHeroRule(catalogTable) : coffeeTableRule(findCoffeeTableStyle(concept.tableStyle))}
+${catalogTable ? catalogTableHeroRule(catalogTable, singleSeat) : coffeeTableRule(findCoffeeTableStyle(concept.tableStyle), tablePlacement(singleSeat))}
+茶几的位置以这里的摆放规则为准，上面场景描述里关于茶几位置的说法不算数。
 茶几上的花器、绿植要低矮，放在茶几远离扶手的一侧；画面里任何花瓶、绿植、枝叶都不能挡在沙发两侧扶手前面，两只扶手要完整露出。
 ${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透视窗、按摩球、热浪、波纹、箭头、图标会在后期用矢量图形叠加：画面里一律不要画这些，也不要把沙发画成剖面或半透明；沙发外观、靠背、座位和脚踏的形状与产品图完全一致。\n' : ''}${concept.person ? `[人物] ${clean(concept.person)}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。` : '画面里不要出现人物。'}
 画面${side}上方（约画面宽度 40%、高度 40% 的区域）后期要排版标题：这里是天空、远景或结构的大曲面，明暗均匀，不放植物、树枝、灯具、密集的小物件和强高光点（植物只能放在画面另一侧或前景角落）；但不要画成一面空墙。

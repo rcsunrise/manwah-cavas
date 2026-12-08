@@ -10,6 +10,7 @@
 import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
+import { CONCEPT_TABLE_PLACEMENT, tablePlacement } from './coffeeTables';
 
 export type CoffeeTableSeries = 'noble' | 'gentleman' | 'meiju';
 
@@ -124,19 +125,19 @@ export function catalogCandidatesRule(series: CoffeeTableSeries, items: CatalogC
     '挑选标准：先看沙发的款式、线条、颜色和材质，挑造型语言和风格最搭的一款（圆润沙发配圆润茶几，利落直线配方正茶几，颜色深浅与沙发、场景协调），再兼顾场景配色。tableStyle 填它的 id（ct- 开头），props 里按目录图写清这款茶几的真实造型和材质，不要改款。',
     ...(recent.length ? [`这款产品最近已用过：${recent.join('、')}；同样合适时优先换一款。`] : []),
     ...items.map((t, i) => `${i + 1}｜${t.id}｜${t.name}｜${t.spec}`),
-    CATALOG_PLACEMENT
+    CONCEPT_TABLE_PLACEMENT
   ].join('\n');
 }
 
-const CATALOG_PLACEMENT =
-  '摆放：在沙发正前方、离沙发约一臂距离（像客厅里正常摆放），茶几高度低于沙发坐面，不要离沙发很远，不要挡住沙发的扶手和底部；茶几上最多一两件小摆件（花器、书、托盘），不要堆满。';
+const TABLE_DECOR = '茶几上最多一两件小摆件（花器、书、托盘），不要堆满。';
 
 /** 出图用：已经定下的这款真实茶几（图标为“搭配产品参考”交给生图模型） */
-export function catalogTableHeroRule(table: CatalogCoffeeTable): string {
+export function catalogTableHeroRule(table: CatalogCoffeeTable, singleSeat?: boolean): string {
   const withStools = /凳/.test(table.name);
   return [
     `茶几是我们的真实商品「${table.name}」（规格材质：${table.spec}），标为“搭配产品参考”的那张图就是它：造型、台面形状、台面材质与纹理、颜色、底座/桌腿结构都必须和参考图一致，不要换款、不要改颜色、不要加减结构；参考图里的白底、阴影和其他东西不要画进来。${withStools ? '这款茶几带配套凳子，凳子按参考图一起摆在茶几旁。' : ''}`,
     '茶几按规格尺寸和沙发保持真实比例（茶几比沙发矮、长度明显小于沙发），透视、光影与场景一致，像真实拍摄时摆在那里。',
-    CATALOG_PLACEMENT
+    tablePlacement(singleSeat),
+    TABLE_DECOR
   ].join('\n');
 }
