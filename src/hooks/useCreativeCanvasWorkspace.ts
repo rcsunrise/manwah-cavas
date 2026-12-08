@@ -3537,7 +3537,9 @@ export function useCreativeCanvasWorkspace(
       screen?.coreSellingPoint ? `本屏卖点：${screen.coreSellingPoint}` : ''
     ].filter(Boolean).join('\n');
 
-    const taskTitleBase = params?.singleChair ? '单椅功能海报' : '4/3 产品海报';
+    // 智能体有时只把要求写进 hint、漏了 singleChair（或服务端还是旧提示词）：要求里点名了也算
+    const singleChair = Boolean(params?.singleChair) || /单椅功能海报|单椅双场景|双场景功能海报/.test(params?.hint || '');
+    const taskTitleBase = singleChair ? '单椅功能海报' : '4/3 产品海报';
     const taskTitle = productNodes.length > 1 ? `${taskTitleBase} · ${productLabel}` : taskTitleBase;
     const taskStartedAt = Date.now();
     const referenceImage = params?.referenceImageUrl || undefined;
@@ -3550,7 +3552,6 @@ export function useCreativeCanvasWorkspace(
     // 单椅功能海报（模板 D）：点了“单椅功能海报”就固定走双场景版式。第二张整图优先用指定的，
     // 再用产品节点“第二张整图”位置上传的，都没有就让构思从对话附图里认
     const isUsableUrl = (u: unknown): u is string => typeof u === 'string' && /^(https?:|data:|\/api\/)/.test(u);
-    const singleChair = Boolean(params?.singleChair);
     const nodeSecond = (productNode?.data as any)?.secondImage;
     const pinnedSecond = singleChair ? (isUsableUrl(params?.secondImageUrl) ? params!.secondImageUrl! : isUsableUrl(nodeSecond) ? nodeSecond : '') : '';
     const chatAttachments = (params?.attachmentUrls || []).filter(u => u !== pinnedSecond).slice(0, 6);
