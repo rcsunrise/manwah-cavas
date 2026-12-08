@@ -1,4 +1,17 @@
-import type { ProductPosterCopy } from '../types/creativeCanvas';
+import { DETAIL_SLOTS_MAX, DETAIL_SLOTS_MIN, type ProductPosterCopy } from '../types/creativeCanvas';
+
+/**
+ * 产品节点的细节格：detailImages 截到最多 6 格，不足 3 格补空格。
+ * 节点显示、移动端、生成海报都用它——还没上传过细节图时 detailImages 是空的，
+ * 但节点照样显示 3 格、可以录文案，生成时也必须按 3 格带上这些文案。
+ */
+export function detailSlotsOf(detailImages: unknown): Array<string | null> {
+  const list: Array<string | null> = Array.isArray(detailImages)
+    ? detailImages.slice(0, DETAIL_SLOTS_MAX).map(u => (typeof u === 'string' ? u : null))
+    : [];
+  while (list.length < DETAIL_SLOTS_MIN) list.push(null);
+  return list;
+}
 
 /** 录入框的字数上限，和服务端 sanitizeFixedCopy / 海报排版能放下的长度一致 */
 export const POSTER_COPY_LIMITS = { title: 4, subtitle: 16, inspiration: 32, detailTitle: 7, detailDesc: 40 } as const;

@@ -5,7 +5,7 @@ import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, ProductPosterCopy }
 import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget, TEXTILE_MAX_SECONDARY, getPanelSecondaries } from '../utils/textilePalette';
 import { newLayoutSeed, pickTextileLayoutStyles, textileLayoutName } from '../utils/textileLayoutStyles';
 import { compressImageForUpload } from '../utils/imageCompress';
-import { buildFixedPosterCopy } from '../utils/posterCopy';
+import { buildFixedPosterCopy, detailSlotsOf } from '../utils/posterCopy';
 import { locateDetailTextEdits, locateTextEditTarget } from '../utils/posterTextLocate';
 import { bottomStripToKeep } from '../utils/posterRegen';
 import { AgentMessage, SceneQueueItem, GenerationBatch, SaveStatus, ViewportState, AgentConversationRecord, AgentChatMessageRecord, AgentContextSnapshot, AgentErrorCode, CanvasTextLayer, AgentSuggestion, AgentTaskCard, AgentPlanCard, AgentLocateTarget, AgentVideoCard, AgentImageCard, AgentActionParams } from '../types/creativeCanvas';
@@ -3513,7 +3513,8 @@ export function useCreativeCanvasWorkspace(
     const referenceImage = params?.referenceImageUrl || undefined;
     // 用户随消息附的图（细节实拍 / 参考图），构思时逐张判断用途，出图和细节格都会用到
     // 产品节点“细节图”窗口里的实拍排在前面，构思时固定当细节格用；格数跟窗口格数走（3–6）
-    const detailSlots = Array.isArray((productNode?.data as any)?.detailImages) ? ((productNode!.data as any).detailImages as Array<string | null>) : [];
+    // 和节点上显示的格子一致（没上传过细节图也有 3 格）：否则空格子里录的文案会被丢掉
+    const detailSlots = detailSlotsOf((productNode?.data as any)?.detailImages);
     const detailPhotos = detailSlots.filter((u): u is string => typeof u === 'string' && /^(https?:|data:)/.test(u)).slice(0, DETAIL_SLOTS_MAX);
     const detailCount = Math.min(DETAIL_SLOTS_MAX, Math.max(DETAIL_SLOTS_MIN, detailSlots.length, detailPhotos.length));
     // 单椅双场景版式要第二张整图 + 3 张细节实拍，对话附图放宽到 6 张

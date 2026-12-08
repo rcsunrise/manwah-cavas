@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { ProductImageNodeData, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, COFFEE_TABLE_SERIES_OPTIONS } from '../../types/creativeCanvas';
 import { toThumbnailUrl } from '../../utils/thumbnailUrl';
-import { POSTER_COPY_LIMITS } from '../../utils/posterCopy';
+import { POSTER_COPY_LIMITS, detailSlotsOf } from '../../utils/posterCopy';
 
 export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
   const nodeData = data as unknown as ProductImageNodeData;
@@ -29,11 +29,7 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
   const detailInputRef = useRef<HTMLInputElement>(null);
   const pickSlotRef = useRef<number>(0);
   const detailEnabled = Boolean(nodeData?.onDetailImageUpload);
-  const detailSlots: Array<string | null> = (() => {
-    const list = Array.isArray(nodeData?.detailImages) ? nodeData.detailImages.slice(0, DETAIL_SLOTS_MAX) : [];
-    while (list.length < DETAIL_SLOTS_MIN) list.push(null);
-    return list;
-  })();
+  const detailSlots = detailSlotsOf(nodeData?.detailImages);
   const detailFilled = detailSlots.filter(Boolean).length;
   // 上传素材时录入的海报文案：生成 4/3 海报时原样使用，空着的由 AI 写
   const copyAvailable = Boolean(nodeData?.onPosterCopyChange);

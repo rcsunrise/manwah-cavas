@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFixedPosterCopy } from '../posterCopy';
+import { buildFixedPosterCopy, detailSlotsOf } from '../posterCopy';
 
 describe('buildFixedPosterCopy', () => {
   it('returns undefined when nothing was entered', () => {
@@ -36,5 +36,29 @@ describe('buildFixedPosterCopy', () => {
   it('trims to the poster limits', () => {
     const r = buildFixedPosterCopy({ title: '一二三四五六' }, []);
     expect(r?.name).toBe('一二三四');
+  });
+});
+
+describe('detailSlotsOf', () => {
+  it('没上传过细节图也有 3 格，最多 6 格', () => {
+    expect(detailSlotsOf(undefined)).toEqual([null, null, null]);
+    expect(detailSlotsOf(['https://a/1.jpg'])).toEqual(['https://a/1.jpg', null, null]);
+    expect(detailSlotsOf(Array.from({ length: 8 }, (_, i) => `https://a/${i}.jpg`))).toHaveLength(6);
+  });
+
+  it('没有细节实拍时，3 格里录的文案（如 AI 反推）也要带去生成海报', () => {
+    const copy = {
+      title: '墨岸',
+      details: [
+        { title: '外翻扶手', desc: '外翻式扶手向两侧自然外展，厚实软包托住手臂。' },
+        { title: '分段式靠背', desc: '分段软包贴合背部，让一天的忙碌慢慢散去。' },
+        { title: '金属高脚', desc: '金属高脚撑起沙发，视觉上更显轻盈。' }
+      ]
+    };
+    // 修复前：detailImages 为空时传进来的是 []，三格文案全部丢失
+    expect(buildFixedPosterCopy(copy, [])?.otherDetails).toBeUndefined();
+    const r = buildFixedPosterCopy(copy, detailSlotsOf(undefined));
+    expect(r?.otherDetails?.map(d => d.title)).toEqual(['外翻扶手', '分段式靠背', '金属高脚']);
+    expect(r?.photoDetails).toBeUndefined();
   });
 });

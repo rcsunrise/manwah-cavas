@@ -7,7 +7,7 @@ import {
   DETAIL_SLOTS_MAX
 } from '../../types/creativeCanvas';
 import { toThumbnailUrl } from '../../utils/thumbnailUrl';
-import { POSTER_COPY_LIMITS } from '../../utils/posterCopy';
+import { POSTER_COPY_LIMITS, detailSlotsOf } from '../../utils/posterCopy';
 
 export interface MobileProduct {
   id: string;
@@ -127,11 +127,7 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
   }
 
   const d = open?.data;
-  const detailSlots: Array<string | null> = (() => {
-    const list = Array.isArray(d?.detailImages) ? d!.detailImages!.slice(0, DETAIL_SLOTS_MAX) : [];
-    while (list.length < DETAIL_SLOTS_MIN) list.push(null);
-    return list;
-  })();
+  const detailSlots = detailSlotsOf(d?.detailImages);
   const copy = d?.posterCopy || {};
   const copyFilledCount =
     (copy.title?.trim() ? 1 : 0) +
