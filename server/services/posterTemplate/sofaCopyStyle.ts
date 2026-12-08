@@ -27,6 +27,11 @@ export const INSPIRATION_RULE =
 export const DETAIL_TITLE_RULE =
   '4–6 个汉字（实在放不下最多 7 个），“看得见的特征 + 部位名”，部位名一定要出现（扶手、靠背、头枕、坐垫、座包、沙发脚、矮脚、高脚、方脚、侧袋、功能位、面料）。如 撞色线扶手、分割线扶手、圆弧软包扶手、拉皱靠背、花线分段靠背、独立头枕、饱满座包、圆润矮脚、利落高脚、原木装饰脚。特征挑最有辨识度的一个，颜色这类一眼看得到的不必写进标题。不要意象化、看不出部位的标题（如“臂弯有度”“宽厚臂弯”“层叠承托”），也不要只写“扶手设计”这种没有特征的。';
 
+/** 细节标题：4 格以上格子窄，标题放不下会自动缩小字号，尽量写短一点 */
+export function detailTitleRule(cells: number): string {
+  return cells >= 4 ? `${DETAIL_TITLE_RULE}这张海报有 ${cells} 格，格子窄：标题尽量 4–5 字（如 独立头枕、圆弧扶手、撞色线扶手），6 字以上会被缩小。` : DETAIL_TITLE_RULE;
+}
+
 /** 细节正文的字数按底部格子能放下的量：3 格约 5 行×10 字，4 格约 6 行×8 字，5–6 格上图下文只有一行 */
 export function detailDescRule(cells: number): string {
   if (cells >= 5) {

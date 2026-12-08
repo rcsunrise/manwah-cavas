@@ -2,7 +2,7 @@ import { createServerGenAI } from '../../utils/aiClient';
 import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { chatCompletionText } from './chatFallback';
-import { COPY_TONE, DETAIL_TITLE_RULE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule } from './sofaCopyStyle';
+import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
 import { findSceneDirection, namesCollide, pickSceneCandidates, SceneDirection } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
@@ -499,7 +499,7 @@ details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不�
 细节文案（用户已录入的除外），写法学同行的沙发海报：
 ${SOFA_EYE}
 语气：${COPY_TONE}
-- title：${DETAIL_TITLE_RULE}
+- title：${detailTitleRule(clampDetailCount(input.detailCount))}
 - desc：${detailDescRule(clampDetailCount(input.detailCount))}各格的生活片刻和说法互相不要重复（一格写了追剧，别的格就写别的）。只写图里看得见的，不编参数和材质承诺；功能只写图里能直接看出来的（如头枕翻起、分段、包覆、收边），看不出来的不要写：吊牌 / 标签 / 芯片不要写成“防伪、溯源、智能”，扶手翻起不要写成“储物”，除非用户录入或要求里明确说了。
 
 [输出]

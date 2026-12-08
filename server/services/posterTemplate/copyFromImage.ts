@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { chatCompletionText } from './chatFallback';
-import { COPY_TONE, DETAIL_TITLE_RULE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule } from './sofaCopyStyle';
+import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
 
 /**
  * 海报文案反推：用户在产品节点的标题框里写几个特点（如“电动 按摩 加热”），
@@ -53,7 +53,7 @@ ${SOFA_EYE}
   return `${common}
 ${photo}${sibBlock}
 写海报底部细节格的文案：
-- title：${DETAIL_TITLE_RULE}
+- title：${detailTitleRule(n)}
 - desc：${detailDescRule(n)}
 最后一行只输出 JSON：{"title": "...", "desc": "..."}`;
 }

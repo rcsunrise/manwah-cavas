@@ -10,6 +10,7 @@
 ## 模板 A 海报（server/services/posterTemplate/，路由 /api/poster-templates）
 流程：概念（posterConcept.ts，文本模型）→ 主场景（/template-a/hero，网关生图 gpt-image-2.6-flare-c，**每张 5000 点 = ￥0.5**）→ 细节定位与裁切（detailCrop.ts，视觉模型 box_2d）→ 真实字体排版（templateA.ts + posterFonts.ts，sharp/Pango，Noto Serif/Sans SC）。
 - 画布 2048×1536，主场景占 76.5%，底部三栏细节；标题按 productBox 避让，背景杂时加衬底。
+- 细节标题（左图右文的 3/4 格）一排用同一字号：fitDetailTitleSize 取每格一行放得下的字号的最小值（3 格 40→32，4 格 32→24），最小字号仍放不下才换行；4 格以上提示词要 4–5 字标题（detailTitleRule）。
 - 茶几：产品节点“搭配茶几”选贵族/绅士/美居时，构思把该系列茶几拼成编号目录图让模型按沙发款式挑（coffeeTableCatalog.ts，concept.tableStyle = `ct-商品编码`），出图把茶几图作为 secondary_product 传入；选“随机”走 coffeeTables.ts 文字款式库。摆放统一用 coffeeTables.ts 的 TABLE_PLACEMENT（正前方、对没打开的座位居中、不超出沙发两端；单椅用 SINGLE_SEAT_TABLE_PLACEMENT 放侧前方）；构思不写茶几位置（CONCEPT_TABLE_PLACEMENT），出图前 stripTableOffset 去掉场景里“偏左/错开/避开/不遮扶手”这类分句——以前模型会把茶几挪到沙发外侧。素材在 assets/coffee-tables，从 08_纯茶几素材 用 `python -X utf8 scripts/import_coffee_tables.py` 重新导入。
 - 场景方向库 sceneDirections.ts：按产品轮换未用过的方向；namesCollide 防撞名（同字集合算撞）。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTemplatePoster / handleAddProductNode；按产品节点加锁，多产品可并发。只有主产品节点（img-node-1 / product-image-node-1）带 DNA 和企划，其他产品以图片为准。

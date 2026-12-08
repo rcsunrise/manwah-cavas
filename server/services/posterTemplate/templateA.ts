@@ -403,6 +403,11 @@ overlays.push(...(await functionOverlayLayers({ width: W, height: HERO_H, scale:
   const textGap = 32 * S;
 
   const strip = stripPalette(input.stripColor);
+  // 左图右文时一排标题用同一个字号：取每格“一行放得下”的字号里最小的那个
+  const sideTextW = Math.round(cellW - innerPad * 2 - imgW - (cells.length > 3 ? 20 * S : textGap));
+  const titleSize = stacked
+    ? 0
+    : Math.min(...(await Promise.all(cells.map(c => fitDetailTitleSize(c.title, cells.length > 3 ? 32 * S : 40 * S, cells.length > 3 ? 24 * S : 32 * S, sideTextW)))));
   overlays.push({ input: solidRect(W, stripH, strip.bg), left: 0, top: stripTop });
 
   for (let i = 0; i < cells.length; i++) {
@@ -435,8 +440,7 @@ overlays.push(...(await functionOverlayLayers({ width: W, height: HERO_H, scale:
 
     const textX = imgX + imgW + (cells.length > 3 ? 20 * S : textGap);
     const textW = Math.round(cellX + cellW - innerPad - textX);
-    const titleSize = cells.length > 3 ? 32 * S : 40 * S;
-    const titleR = await renderText(cell.title, { role: 'serif', size: titleSize, weight: 600, color: strip.title, letterSpacingEm: 0.06, maxWidth: textW });
+    const titleR = await renderText(cell.title, { ...DETAIL_TITLE_STYLE, color: strip.title, size: titleSize, maxWidth: textW });
     const lineW = 36 * S;
     const lineH = 2 * S;
     const descR = cell.desc
@@ -457,4 +461,18 @@ overlays.push(...(await functionOverlayLayers({ width: W, height: HERO_H, scale:
     .toBuffer();
 
   return { buffer, width: W, height: H, layout: { titleSide, textScheme: scheme, titleRegion, scrim } };
+}
+
+const DETAIL_TITLE_STYLE = { role: 'serif' as const, weight: 600, letterSpacingEm: 0.06 };
+
+/**
+ * 细节标题尽量一行放下：放不下就逐步缩小字号（到 minSize 为止）；minSize 仍放不下时返回 minSize，由 maxWidth 换行。
+ * 4 格时文字区约 175px，32px 一行只放约 4.5 个字，“圆弧软包扶手”这类 6 字标题会剩一个字掉到第二行。
+ */
+export async function fitDetailTitleSize(text: string, size: number, minSize: number, maxWidth: number): Promise<number> {
+  for (let s = size; s > minSize; s -= 2) {
+    const one = await renderText(text, { ...DETAIL_TITLE_STYLE, color: '#000000', size: s });
+    if (one.width <= maxWidth) return s;
+  }
+  return minSize;
 }
