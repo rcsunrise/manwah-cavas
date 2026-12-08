@@ -1,3 +1,5 @@
+import { DETAIL_TITLE_RULE, INSPIRATION_RULE, SUBTITLE_RULE, detailDescRule } from '../services/posterTemplate/sofaCopyStyle';
+import { copyPrompt } from '../services/posterTemplate/copyFromImage';
 import { describe, expect, it } from 'vitest';
 import { applyFixedCopy, buildConceptPrompt, sanitizeConcept, sanitizeFixedCopy } from '../services/posterTemplate/posterConcept';
 
@@ -59,12 +61,20 @@ describe('poster fixed copy · user-entered text', () => {
     expect(p).toContain('附图1那一格：标题「轻托离地」；正文你来写');
   });
 
-  it('prompt asks for literary titles and 功能 · 工艺 · 情绪 descriptions (two phrases when 6 cells)', () => {
-    const four = buildConceptPrompt({ detailCount: 4 });
-    expect(four).toContain('要有语言艺术');
-    expect(four).toContain('依次写 功能 · 工艺 · 情绪');
-    expect(four).toContain('不要写成“防伪、溯源、智能”');
-    const six = buildConceptPrompt({ detailCount: 6 });
-    expect(six).toContain('底部 6 格太窄，只写两个');
+  it('模板 A 和文案反推同一套写法：特征 + 部位名标题、有温度的整句正文（5–6 格一行短句）', () => {
+    const three = buildConceptPrompt({ detailCount: 3 });
+    expect(three).toContain(DETAIL_TITLE_RULE);
+    expect(three).toContain(detailDescRule(3));
+    expect(three).toContain(SUBTITLE_RULE);
+    expect(three).toContain(INSPIRATION_RULE);
+    expect(three).toContain('26–40 字');
+    expect(three).toContain('不要写成“防伪、溯源、智能”');
+    expect(three).not.toContain('要有语言艺术');
+    expect(three).not.toContain('功能 · 工艺 · 情绪');
+    expect(buildConceptPrompt({ detailCount: 4 })).toContain('22–32 字');
+    expect(buildConceptPrompt({ detailCount: 6 })).toContain('一句 10–16 字的短句');
+    // 反推用的是同一份规则
+    expect(copyPrompt('detail', '', { detailCount: 3 })).toContain(DETAIL_TITLE_RULE);
+    expect(copyPrompt('main', '')).toContain(SUBTITLE_RULE);
   });
 });

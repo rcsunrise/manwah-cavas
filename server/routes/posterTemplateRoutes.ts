@@ -4,7 +4,7 @@ import { AuthenticatedRequest } from '../types';
 import { optionalAuthenticateToken } from '../middleware/auth';
 import { VideoSourceImageResolver } from '../services/video/videoSourceImageResolver';
 import { requestGatewayImage } from '../services/spaceImageGenerationService';
-import { buildSingleChairHeroPrompt, buildTemplateAHeroPrompt, generatePosterConcept, orderDualDetails, sanitizeConcept, sanitizeFixedCopy, UsedPosterConcept, clampDetailCount, MAX_DETAIL_CELLS } from '../services/posterTemplate/posterConcept';
+import { buildSingleChairHeroPrompt, buildTemplateAHeroPrompt, generatePosterConcept, orderDualDetails, sanitizeConcept, sanitizeFixedCopy, UsedPosterConcept, clampDetailCount, cutDetailDesc, MAX_DETAIL_CELLS } from '../services/posterTemplate/posterConcept';
 import { circleCropRect, cropDetail, isArmTarget, locateDetails, matchDetailPhotos, refineDetails } from '../services/posterTemplate/detailCrop';
 import { buildCatalogSheet, catalogTablesOf, COFFEE_TABLE_SERIES_LABEL, findCatalogTable, isCoffeeTableSeries, loadCatalogTableImage } from '../services/posterTemplate/coffeeTableCatalog';
 import { composeTemplateA, detailImageRects, templateADetailAspect, TEMPLATE_A_HERO_RATIO } from '../services/posterTemplate/templateA';
@@ -386,7 +386,8 @@ router.post('/template-a/swap-details', async (req: AuthenticatedRequest, res: R
       const d = concept.details[Number(t?.slot) - 1];
       if (!d) continue;
       if (typeof t.title === 'string' && t.title.trim()) d.title = t.title.trim().slice(0, 8);
-      if (typeof t.desc === 'string') d.desc = t.desc.trim().slice(0, 24);
+      // 细节正文现在是一两句完整的话（≤40 字）：超长在句末断开，不切半句
+      if (typeof t.desc === 'string') d.desc = t.desc.trim() ? cutDetailDesc(t.desc, 40) : '';
     }
 
     const list: Array<{ url: string; slot?: number }> = (Array.isArray(rawPhotos) ? rawPhotos : [])

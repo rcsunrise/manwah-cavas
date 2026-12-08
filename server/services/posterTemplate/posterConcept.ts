@@ -2,6 +2,7 @@ import { createServerGenAI } from '../../utils/aiClient';
 import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { chatCompletionText } from './chatFallback';
+import { COPY_TONE, DETAIL_TITLE_RULE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule } from './sofaCopyStyle';
 import { findSceneDirection, namesCollide, pickSceneCandidates, SceneDirection } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates } from './coffeeTables';
@@ -326,12 +327,12 @@ export function clampDetailCount(n: unknown): number {
 const CONCEPT_MODELS = ['gemini-3.6-flash'];
 
 const DEFAULT_DETAILS: PosterDetailConcept[] = [
-  { key: 'armrest', locate: '沙发离镜头最近一侧的完整扶手（从扶手顶面到落地处、从前端到与靠背相接处，整只扶手都在框内）', title: '臂弯有度', desc: '宽厚承托 · 圆润包覆 · 倚靠从容' },
-  { key: 'backrest', locate: '离镜头最近的一个座位的靠背，含缝线与分段结构', title: '层叠承托', desc: '分区支撑 · 分段车缝 · 贴合背脊' },
-  { key: 'foot', locate: '沙发底部一个完整露出的沙发脚（能看到从底座到地面的完整形状，前面没有茶几、摆件、地毯边遮挡），连带一小段沙发底座', title: '轻托离地', desc: '稳固支撑 · 利落收边 · 安定从容' },
-  { key: 'seat', locate: '离镜头最近的一个座包，含座面与前沿的缝线', title: '饱满坐享', desc: '厚实回弹 · 精细包覆 · 久坐舒展' },
-  { key: 'side', locate: '沙发离镜头最近一侧的侧面整体轮廓', title: '利落侧影', desc: '轮廓分明 · 比例协调 · 干净从容' },
-  { key: 'stitch', locate: '靠背或座包上一段清晰的缝线与面料纹理特写', title: '细密匠心', desc: '平整车缝 · 细密走线 · 触感温润' }
+  { key: 'armrest', locate: '沙发离镜头最近一侧的完整扶手（从扶手顶面到落地处、从前端到与靠背相接处，整只扶手都在框内）', title: '饱满软包扶手', desc: '饱满扶手柔软包裹手臂，倚靠时自然放松，像被稳稳接住。' },
+  { key: 'backrest', locate: '离镜头最近的一个座位的靠背，含缝线与分段结构', title: '分段软包靠背', desc: '分段软包层层承托，贴合肩颈与背部曲线，久坐也能舒展放松。' },
+  { key: 'foot', locate: '沙发底部一个完整露出的沙发脚（能看到从底座到地面的完整形状，前面没有茶几、摆件、地毯边遮挡），连带一小段沙发底座', title: '稳固沙发脚', desc: '沙发脚稳稳托住整张沙发，简约耐看，安心陪伴每一天。' },
+  { key: 'seat', locate: '离镜头最近的一个座包，含座面与前沿的缝线', title: '饱满座包', desc: '座包饱满厚实，坐下去柔软回弹，窝着看书也不觉得累。' },
+  { key: 'side', locate: '沙发离镜头最近一侧的侧面整体轮廓', title: '利落侧面轮廓', desc: '侧面线条干净利落，比例舒展，从哪个角度看都耐看。' },
+  { key: 'stitch', locate: '靠背或座包上一段清晰的缝线与面料纹理特写', title: '细密车缝面料', desc: '车缝走线平整细密，手掌抚过触感温润，细节处见用心。' }
 ];
 
 function describeDna(dna: any): string {
@@ -387,7 +388,7 @@ function hintBlock(hint: string | undefined): string {
     '落实方式：',
     '- 命名：用户规定了字数或命名方式（如“四字以内”“参考顾家、乐至宝的产品命名，如赫兹、云舒”）就照做，名字要贴合沙发和场景；用户举的例子只是风格参考，不要直接用。',
     '- 用户点名要展示的部位（如“完整扶手”“拉点分段式靠背”“沙发角”），底部细节格就是这几个部位，顺序按用户说的；要求“完整”的部位，locate 里写明整个部位都要框进去。',
-    '- 用户给了设计 / 工艺解读要求时，desc 不再限于两个短语：写 20–32 字的一句话（硬性上限 32 字，含标点；一句写完，用句号结尾，不要“不仅…还…”“…的同时…”这种长句），具体解读这个部位的造型和工艺（如包覆方式、缝线、拉点、分段、弧度、脚的材质与形状），只写图里看得见的，不编参数。',
+    '- 用户要求更详细的设计 / 工艺解读时，desc 写到字数上限：具体解读这个部位的造型和工艺（如包覆方式、缝线、拉点、分段、弧度、脚的材质与形状），只写图里看得见的，不编参数；仍然一两句写完，不要“不仅…还…”“…的同时…”这种长句。',
     '- 用户对场景、色调、道具、抱枕的要求（如“两个相同的带图案抱枕”）都要写进 scene / props；用户明确要抱枕时，单椅也照放。',
     ''
   ].join('\n');
@@ -448,7 +449,7 @@ ${input.planContext ? `\n[已有企划参考]\n${input.planContext}\n` : ''}${hi
       : ''
   }${sceneBlock(input)}${usedBlock(input.used)}
 [版式（固定，不用你设计）]
-上方是产品主场景大图，左上角（或右上角）放标题区：两字命名 + 一句副标题 + 一行灵感小字；底部一栏 ${clampDetailCount(input.detailCount)} 格，每格是一个产品部位的真实特写 + 标题 + 一句短说明。
+上方是产品主场景大图，左上角（或右上角）放标题区：两字命名 + 一句副标题 + 一行灵感小字；底部一栏 ${clampDetailCount(input.detailCount)} 格，每格是一个产品部位的真实特写 + 标题 + 一两句说明。
 
 [怎么构思：先挖卖点，再选大场景，再让整张图呼应名字]
 0. 挖卖点：看产品图和 DNA，找出这款产品最打动人的 1 个卖点（功能、坐感、材质、颜色、造型、情绪里选最突出、最具体的一个，如“电动头等舱躺姿”“米白头层真皮”“分段饱满靠背”）。
@@ -474,15 +475,19 @@ ${input.planContext ? `\n[已有企划参考]\n${input.planContext}\n` : ''}${hi
 6. 画面分三层：前景（地面、地毯边缘或道具，可有少量虚化的植物、水面、沙砾）、中景（沙发）、远景（标志性主体与风景）。可以大胆、可以超现实，但光影和材质要像真实摄影。
 7. 标题压在画面一侧的上方：那里是天空、远景或主体的大曲面，明暗均匀、没有密集的小物件即可，不要画成一面空墙。
 
+[文案]（用户已录入的除外）
+- subtitle：${SUBTITLE_RULE}
+- inspiration：${INSPIRATION_RULE}
+
 ${functionEffectBlock(input)}${dualLayoutBlock(input)}[细节 ${clampDetailCount(input.detailCount)} 格]
 details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不重复。
 只能选产品上真实存在、图里看得见的部位（通常是扶手、靠背、沙发脚，也可以是侧面分割、金属饰条等），不要编造功能、参数、检测或材质承诺。
 扶手一定要完整展示：locate 写成“整只扶手（从扶手顶面到落地处、从前端到与靠背相接处）”，不要只框扶手的一部分。
-细节文案（用户已录入的除外）：
-- title（4–6 字）：要有语言艺术，用意象或感受点出这个部位的功能，像产品文案的小标题，而不是部位名称。如 宽厚扶手→「臂弯有度」、分段靠背→「层叠承托」、低矮沙发脚→「轻托离地」、隐藏拉链→「隐线藏锋」、皮面纹理→「肌理温存」。读者仍要能看出说的是哪个部位；不要直白的“XX扶手 / XX靠背 / 沙发脚”，也不要空泛的“匠心之选 / 品质生活”。
-- desc：${clampDetailCount(input.detailCount) >= 6
-  ? '两个 4 字短语用“ · ”连接：先功能或工艺，再情绪感受，如“分段车缝 · 倚靠随心”（底部 6 格太窄，只写两个）。'
-  : '三个 4 字短语用“ · ”连接，依次写 功能 · 工艺 · 情绪，如“可调头枕 · 精密车缝 · 倚靠随心”“宽厚承托 · 圆润包覆 · 臂弯从容”。功能写这个部位能做什么、带来什么支撑；工艺写看得见的做法（车缝、包覆、分段、收边、材质）；情绪写坐上去的感受。'}只写图里看得见的，不编参数和材质承诺；功能只写图里能直接看出来的（如头枕翻起、分段、包覆、收边），看不出来的不要写：吊牌 / 标签 / 芯片不要写成“防伪、溯源、智能”，扶手翻起不要写成“储物”，除非用户录入或要求里明确说了。
+细节文案（用户已录入的除外），写法学同行的沙发海报：
+${SOFA_EYE}
+语气：${COPY_TONE}
+- title：${DETAIL_TITLE_RULE}
+- desc：${detailDescRule(clampDetailCount(input.detailCount))}各格的生活片刻和说法互相不要重复（一格写了追剧，别的格就写别的）。只写图里看得见的，不编参数和材质承诺；功能只写图里能直接看出来的（如头枕翻起、分段、包覆、收边），看不出来的不要写：吊牌 / 标签 / 芯片不要写成“防伪、溯源、智能”，扶手翻起不要写成“储物”，除非用户录入或要求里明确说了。
 
 [输出]
 只输出一个 JSON 对象，不要 Markdown、不要解释：
@@ -490,8 +495,8 @@ details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不�
   "sellingPoint": "这张海报讲的卖点，一句话，如“电动头等舱躺姿，一键半躺看星空”",
   "keyElements": ["画面主要视觉元素 3–5 个名词，如 玻璃观星房、银河、羊毛毯"],
   "name": "两个汉字",
-  "subtitle": "副标题，8–12 字（硬性上限 12 字，含标点），用一个逗号分成两个短句，如“柔和之间，自有锋芒”",
-  "inspiration": "灵感小字，12–20 字，如“灵感源于柔和弧面与未来建筑的对话”",
+  "subtitle": "副标题，8–13 字（硬性上限 13 字），按上面[文案]规则",
+  "inspiration": "灵感小字，22–32 字，按上面[文案]规则",
   "idea": "名字对应的意象，一句话",
   "sceneDirection": "从候选场景里选中的 id（如 white_dunes）",
   "signature": "标志性主体，20–50 字：是什么建筑结构或自然地貌、什么材质、在画面什么位置、有多大",
@@ -515,7 +520,7 @@ details 必须正好 ${clampDetailCount(input.detailCount)} 项，部位互不�
   "accentColor": "#RRGGBB，与产品主色和场景协调的点缀色，用于标题下的短横线",
   "titleSide": "left 或 right，标题放哪一侧（这一侧上方是天空、远景或结构的大曲面，明暗均匀）",
   "details": [
-    {"key": "armrest", "locate": "给视觉定位用的部位描述，只指一个局部（靠背只指一个座位的靠背），扶手要整只框进，如：沙发离镜头最近一侧的整只扶手（从顶面到落地处）", "title": "4–6 字，有文采的小标题，如“臂弯有度”", "desc": "按上面细节文案规则：功能 · 工艺 · 情绪，如“宽厚承托 · 圆润包覆 · 臂弯从容”；用户要求详细解读时写 20–36 字", "photo": 0},
+    {"key": "armrest", "locate": "给视觉定位用的部位描述，只指一个局部（靠背只指一个座位的靠背），扶手要整只框进，如：沙发离镜头最近一侧的整只扶手（从顶面到落地处）", "title": "看得见的特征 + 部位名，4–6 字，如“圆弧软包扶手”", "desc": "按上面细节文案规则写，如“饱满圆弧扶手柔软包裹手臂，倚靠时自然放松，像被稳稳接住。”", "photo": 0},
     {"key": "backrest", "locate": "...", "title": "...", "desc": "..."},
     {"key": "foot", "locate": "...", "title": "...", "desc": "..."}
   ]

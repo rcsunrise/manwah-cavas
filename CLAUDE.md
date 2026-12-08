@@ -14,6 +14,7 @@
 - 场景方向库 sceneDirections.ts：按产品轮换未用过的方向；namesCollide 防撞名（同字集合算撞）。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTemplatePoster / handleAddProductNode；按产品节点加锁，多产品可并发。只有主产品节点（img-node-1 / product-image-node-1）带 DNA 和企划，其他产品以图片为准。
 - 对话框附件“加为新产品”，一次最多 4 张。
+- 文案写法（学同行沙发海报）统一在 sofaCopyStyle.ts：细节标题“特征 + 部位名”、细节正文看得见→体感→生活片刻的整句（3 格 26–40 字、4 格 22–32、5–6 格一行 ≤16）、副标题 8–13 字（标题区一行约 13 字）。模板 A 构思和文案反推都引用它，改写法只改这一个文件。
 - 文案 AI 反推：产品节点“填写文案”的标题框写特点 → 点「AI 反推」（细节格是 ✦），POST /api/poster-templates/copy-from-image（copyFromImage.ts，模型同智能体默认 gpt-6-astra，失败换 sol；不出图不扣点）。主文案 → 标题 + 正文（副标题\n灵感），细节格有实拍看实拍，否则看产品图。特点存在 aiHints，标题仍等于上次 aiTitle 时再点会沿用原特点重写。
 
 ## 单椅双场景功能海报（模板 D，server/services/posterTemplate/singleChairPoster.ts，路由 /api/poster-templates/template-d/*）
