@@ -1517,6 +1517,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
     ? [{ label: '上传产品主图', actionId: 'upload_product' }]
     : [
         { label: '4/3 产品海报', actionId: 'template_poster' },
+        // 单椅 + 同款另一种状态的整图：固定走双场景功能海报（第二张整图在产品节点上传，或随消息附上）
+        { label: '单椅功能海报', actionId: 'template_poster', params: { singleChair: true } },
         { label: '氛围海报', actionId: 'fabric_poster' },
         { label: '做视频分镜', actionId: 'open_video' },
         // 画布上有能出成片的 4/3 海报时才显示

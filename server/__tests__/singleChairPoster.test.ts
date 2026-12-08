@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDualLayout, buildSingleChairHeroPrompt, orderDualDetails, sanitizeConcept, wantsPerson } from '../services/posterTemplate/posterConcept';
+import { applyDualLayout, buildSingleChairHeroPrompt, dualDefaultHint, orderDualDetails, sanitizeConcept, wantsFunctionEffects, wantsPerson } from '../services/posterTemplate/posterConcept';
 import { panelColorFrom, sentenceLines } from '../services/posterTemplate/singleChairPoster';
 
 const raw = (extra: any = {}) => ({
@@ -42,6 +42,38 @@ describe('单椅双场景版式', () => {
     const scene = sanitizeConcept(raw({ attachmentRoles: ['detail', 'scene', 'detail'] }));
     applyDualLayout(scene, [true, true, true]);
     expect(scene.layout).toBe('standard');
+  });
+
+  it('点了“单椅功能海报”：以用户指定的第二张整图为准，不看模型的 layout / 单椅 / 用途判断', () => {
+    const c = sanitizeConcept(raw({ layout: 'standard', secondProduct: 0, singleSeat: false, attachmentRoles: ['detail', 'scene', 'detail', 'detail'] }));
+    applyDualLayout(c, [true, true, true, true], { secondProduct: 4 });
+    expect(c.layout).toBe('dual');
+    expect(c.secondProduct).toBe(4);
+    expect(c.singleSeat).toBe(true);
+    expect(c.attachmentRoles?.[3]).toBe('product');
+  });
+
+  it('点了“单椅功能海报”但没指定第二张：用模型认出的；模型也没认出就退回 standard（前端据此不出图）', () => {
+    const picked = sanitizeConcept(raw({ layout: 'standard', singleSeat: false }));
+    applyDualLayout(picked, [true, true, true], { secondProduct: 0 });
+    expect(picked.layout).toBe('dual');
+    expect(picked.secondProduct).toBe(2);
+
+    const none = sanitizeConcept(raw({ secondProduct: 0 }));
+    applyDualLayout(none, [true, true, true], { secondProduct: 0 });
+    expect(none.layout).toBe('standard');
+
+    const unreadable = sanitizeConcept(raw());
+    applyDualLayout(unreadable, [true, true, false], { secondProduct: 3 });
+    expect(unreadable.layout).toBe('standard');
+  });
+
+  it('单椅功能海报没写要求时补上人物和功能；写了就不重复补', () => {
+    const empty = dualDefaultHint(undefined);
+    expect(wantsPerson(empty)).toBe(true);
+    expect(wantsFunctionEffects(empty)).toBe(true);
+    const own = '一位女生半躺，展示背部按摩';
+    expect(dualDefaultHint(own)).toBe(own);
   });
 
   it('出图提示词：主场景无人物、竖幅；第二张带人物、按主场景同场景；都不画符号', () => {

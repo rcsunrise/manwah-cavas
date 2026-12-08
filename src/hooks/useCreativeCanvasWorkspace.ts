@@ -838,7 +838,7 @@ export function useCreativeCanvasWorkspace(
 
     // Agent G Execution Interceptor: Autonomous 4:3 Poster Layout from Local Assets
     // 面料海报 / 色卡海报 / 模板海报有自己的动作（由智能体提议确认卡片），不走这个写死的 2650 本地素材拦截
-    const isNamedTemplatePoster = /(面料|色卡|配色|氛围海报|模板\s*[A-C]|模板海报|产品海报|4\s*[/:：比]\s*3)/i.test(trimmed);
+    const isNamedTemplatePoster = /(面料|色卡|配色|氛围海报|功能海报|单椅|双场景|模板\s*[A-D]|模板海报|产品海报|4\s*[/:：比]\s*3)/i.test(trimmed);
     const isPosterLayoutIntent =
       !isNamedTemplatePoster &&
       (/(制作|生成|排版|设计|排一套|做一张|创建|自动制作).*(海报|4:3|四比三|版面)/i.test(trimmed) ||
@@ -3353,6 +3353,37 @@ export function useCreativeCanvasWorkspace(
       return next;
     });
 
+  // 单椅功能海报的第二张整图（同款另一种状态）：和细节图一样先显示预览，上传完换成云端地址；上传失败先内嵌
+  const patchSecondImage = (nodeId: string, fn: (cur: string | null) => string | null) => {
+    hasUserMutationRef.current = true;
+    setNodes(prev => prev.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, secondImage: fn(((n.data as any)?.secondImage as string) || null) } } : n)));
+  };
+  const handleSetSecondImage = async (nodeId: string, file: File) => {
+    if (!file.type.startsWith('image/')) return;
+    const preview = URL.createObjectURL(file);
+    detailPreviewsRef.current.add(preview);
+    patchSecondImage(nodeId, () => preview);
+    const compressed = await compressImageForUpload(file).catch(() => file);
+    let url = '';
+    try {
+      url = await uploadChatImage(compressed);
+    } catch (err: any) {
+      console.warn('[SecondImage] 上传失败，先内嵌保存:', err?.message || err);
+      url = await new Promise<string>(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(compressed);
+      });
+    }
+    // 上传期间可能已被删掉或换图：只替换仍是这张预览的
+    patchSecondImage(nodeId, cur => (cur === preview ? url || null : cur));
+    URL.revokeObjectURL(preview);
+    detailPreviewsRef.current.delete(preview);
+    if (!url) addAgentMessage('❌ 第二张整图读取失败，请换一张图重试。');
+  };
+  const handleRemoveSecondImage = (nodeId: string) => patchSecondImage(nodeId, () => null);
+
   // 在画布上新增一个产品图节点并把图放进去（对话框里贴多张产品图时用），不动主产品图
   const handleAddProductNode = (file: File) => {
     if (!file.type.startsWith('image/')) return;
@@ -3506,9 +3537,8 @@ export function useCreativeCanvasWorkspace(
       screen?.coreSellingPoint ? `本屏卖点：${screen.coreSellingPoint}` : ''
     ].filter(Boolean).join('\n');
 
-    templatePosterRunningRef.current.add(productKey);
-    setTemplatePosterRunningIds(Array.from(templatePosterRunningRef.current));
-    const taskTitle = productNodes.length > 1 ? `4/3 产品海报 · ${productLabel}` : '4/3 产品海报';
+    const taskTitleBase = params?.singleChair ? '单椅功能海报' : '4/3 产品海报';
+    const taskTitle = productNodes.length > 1 ? `${taskTitleBase} · ${productLabel}` : taskTitleBase;
     const taskStartedAt = Date.now();
     const referenceImage = params?.referenceImageUrl || undefined;
     // 用户随消息附的图（细节实拍 / 参考图），构思时逐张判断用途，出图和细节格都会用到
@@ -3517,8 +3547,22 @@ export function useCreativeCanvasWorkspace(
     const detailSlots = detailSlotsOf((productNode?.data as any)?.detailImages);
     const detailPhotos = detailSlots.filter((u): u is string => typeof u === 'string' && /^(https?:|data:)/.test(u)).slice(0, DETAIL_SLOTS_MAX);
     const detailCount = Math.min(DETAIL_SLOTS_MAX, Math.max(DETAIL_SLOTS_MIN, detailSlots.length, detailPhotos.length));
-    // 单椅双场景版式要第二张整图 + 3 张细节实拍，对话附图放宽到 6 张
-    const attachments = [...detailPhotos, ...(params?.attachmentUrls || []).slice(0, 6)];
+    // 单椅功能海报（模板 D）：点了“单椅功能海报”就固定走双场景版式。第二张整图优先用指定的，
+    // 再用产品节点“第二张整图”位置上传的，都没有就让构思从对话附图里认
+    const isUsableUrl = (u: unknown): u is string => typeof u === 'string' && /^(https?:|data:|\/api\/)/.test(u);
+    const singleChair = Boolean(params?.singleChair);
+    const nodeSecond = (productNode?.data as any)?.secondImage;
+    const pinnedSecond = singleChair ? (isUsableUrl(params?.secondImageUrl) ? params!.secondImageUrl! : isUsableUrl(nodeSecond) ? nodeSecond : '') : '';
+    const chatAttachments = (params?.attachmentUrls || []).filter(u => u !== pinnedSecond).slice(0, 6);
+    if (singleChair && !pinnedSecond && !chatAttachments.length) {
+      addAgentMessage('单椅功能海报要用到同一款椅子另一种状态的整图（功能位打开 / 有人坐着）：请在产品节点“第二张整图”位置上传，或随消息附上这张图再点“单椅功能海报”。');
+      return false;
+    }
+    templatePosterRunningRef.current.add(productKey);
+    setTemplatePosterRunningIds(Array.from(templatePosterRunningRef.current));
+    // 单椅双场景版式要第二张整图 + 3 张细节实拍，对话附图放宽到 6 张；第二张整图紧跟在细节实拍后面
+    const attachments = [...detailPhotos, ...(pinnedSecond ? [pinnedSecond] : []), ...chatAttachments];
+    const forceDual = singleChair ? { secondProduct: pinnedSecond ? detailPhotos.length + 1 : 0 } : undefined;
     const fixedCopy = buildFixedPosterCopy((productNode?.data as any)?.posterCopy, detailSlots);
     // 产品节点选了茶几配套系列：服务端从这个系列的真实茶几里按款式挑一款画进主场景
     const tableSeries = String((productNode?.data as any)?.coffeeTableSeries || '');
@@ -3526,7 +3570,9 @@ export function useCreativeCanvasWorkspace(
       taskCard: {
         title: referenceImage ? `${taskTitle}（按参考图）` : attachments.length ? `${taskTitle}（含 ${attachments.length} 张附图）` : taskTitle,
         status: 'running',
-        detail: referenceImage
+        detail: singleChair
+          ? `1/4 读产品图${pinnedSecond ? '、第二张整图' : '和附图（找出第二张整图）'}与细节实拍，构思命名、同一场景的两张画面与功能解析…`
+          : referenceImage
           ? '1/3 读参考图的场景与氛围，构思命名和细节文案…'
           : attachments.length
             ? '1/3 读产品图和附图（细节实拍 / 参考图），构思命名、场景与细节文案…'
@@ -3560,9 +3606,15 @@ export function useCreativeCanvasWorkspace(
         detailCount,
         detailPhotoCount: detailPhotos.length,
         ...(fixedCopy ? { fixedCopy } : {}),
-        ...(tableSeries ? { tableSeries } : {})
+        ...(tableSeries && !singleChair ? { tableSeries } : {}),
+        ...(forceDual ? { forceDual } : {})
       });
       const secondImage = concept.layout === 'dual' && concept.secondProduct ? attachments[concept.secondProduct - 1] : undefined;
+      if (singleChair && !secondImage) {
+        // 指定了单椅功能海报却没认出第二张整图：停在这里，不出图不扣点
+        finishTaskCard(taskId, 'failed', '附图里没认出同一款椅子另一种状态的整图（功能位打开 / 有人坐着），没有出图、没有扣点。请在产品节点“第二张整图”位置上传这张图后再点“单椅功能海报”。');
+        return false;
+      }
       if (secondImage) {
         // 单椅 + 第二张整图：模板 D 双场景功能海报，出两张图（主场景竖幅 + 同场景第二张，各 5000 点）
         finishTaskCard(taskId, 'running', `2/4 「${concept.name}」：单椅双场景功能海报，生成左侧主场景（共出 2 张图，约 10000 点）…`);
@@ -3613,6 +3665,7 @@ export function useCreativeCanvasWorkspace(
               details: composedD.details,
               layout: composedD.layout,
               attachmentUrls: attachments,
+              secondImageUrl: secondImage,
               ...(params?.hint ? { hint: params.hint } : {})
             }
           }
@@ -5514,6 +5567,8 @@ export function useCreativeCanvasWorkspace(
     extractProductNodeDna,
     handleSetDetailImage,
     handleRemoveDetailImage,
+    handleSetSecondImage,
+    handleRemoveSecondImage,
     handleSetDetailSlots,
     handleSetPosterCopy,
     handlePosterCopyFromImage,
@@ -5654,6 +5709,13 @@ export function useCreativeCanvasWorkspace(
             (isMainProductNodeId(node.id) ? !resolvePlanProductNode(planProductNodeId) : planProductNodeId === node.id);
           // 每张产品图各自生成模板海报（可同时进行）
           data.onTemplatePoster = () => nodeActionsRef.current.handleGenerateTemplatePoster({ nodeId: node.id });
+          // 单椅功能海报：固定走双场景版式（模板 D），第二张整图来自节点上的“第二张整图”位置
+          data.onSingleChairPoster = () => nodeActionsRef.current.handleGenerateTemplatePoster({ nodeId: node.id, singleChair: true });
+          if (typeof (data as any).secondImage === 'string' && (data as any).secondImage.startsWith('blob:') && !detailPreviewsRef.current.has((data as any).secondImage)) {
+            (data as any).secondImage = null;
+          }
+          data.onSecondImageUpload = (f: File) => nodeActionsRef.current.handleSetSecondImage(node.id, f);
+          data.onSecondImageRemove = () => nodeActionsRef.current.handleRemoveSecondImage(node.id);
           data.templatePosterRunning = templatePosterRunningIds.includes(node.id);
           data.onFabricPoster = () => nodeActionsRef.current.handleGenerateFabricPoster({ nodeId: node.id });
           data.fabricPosterRunning = templatePosterRunningIds.includes(`fabric:${node.id}`);

@@ -28,6 +28,12 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
   const [dragSlot, setDragSlot] = useState<number | null>(null);
   const detailInputRef = useRef<HTMLInputElement>(null);
   const pickSlotRef = useRef<number>(0);
+  // 单椅功能海报的第二张整图位置：鼠标停在上面时粘贴进这里
+  const secondInputRef = useRef<HTMLInputElement>(null);
+  const [hoverSecond, setHoverSecond] = useState(false);
+  const [dragSecond, setDragSecond] = useState(false);
+  const secondEnabled = Boolean(nodeData?.onSecondImageUpload);
+  const secondImage = typeof nodeData?.secondImage === 'string' ? nodeData.secondImage : '';
   const detailEnabled = Boolean(nodeData?.onDetailImageUpload);
   const detailSlots = detailSlotsOf(nodeData?.detailImages);
   const detailFilled = detailSlots.filter(Boolean).length;
@@ -123,7 +129,9 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
           if (file) {
             e.preventDefault();
             e.stopImmediatePropagation();
-            if (hoverSlot !== null && nodeData?.onDetailImageUpload) {
+            if (hoverSecond && nodeData?.onSecondImageUpload) {
+              nodeData.onSecondImageUpload(file);
+            } else if (hoverSlot !== null && nodeData?.onDetailImageUpload) {
               nodeData.onDetailImageUpload(hoverSlot, file);
             } else if (nodeData?.imageUrl) {
               // 已有主图：粘贴的图放进对话框当附件，不覆盖
@@ -142,7 +150,7 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
     return () => {
       window.removeEventListener('paste', handlePaste, true);
     };
-  }, [isHovered, nodeData, hoverSlot]);
+  }, [isHovered, nodeData, hoverSlot, hoverSecond]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -563,6 +571,95 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
                 )}
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* 单椅功能海报：同一款椅子另一种状态的整图（功能位打开 / 有人坐着）+ 启动按钮，固定走双场景版式 */}
+        {secondEnabled && nodeData?.imageUrl && (
+          <div className="mt-3" onClick={e => e.stopPropagation()}>
+            <input
+              ref={secondInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/jpg,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const file = Array.from(e.target.files || []).find(f => f.type.startsWith('image/'));
+                if (file) nodeData.onSecondImageUpload?.(file);
+                e.target.value = '';
+              }}
+            />
+            <div className="text-[10px] font-bold text-[#2C2A29] mb-1.5">
+              单椅功能海报 <span className="font-normal text-stone-400">左右双场景 · 出 2 张图约 ￥1</span>
+            </div>
+            <div className="nodrag flex items-stretch gap-2">
+              <div
+                onMouseEnter={() => setHoverSecond(true)}
+                onMouseLeave={() => setHoverSecond(false)}
+                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragSecond(true); }}
+                onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setDragSecond(false); }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragSecond(false);
+                  setIsDragging(false);
+                  const file = Array.from(e.dataTransfer.files || []).find(f => f.type.startsWith('image/'));
+                  if (file) nodeData.onSecondImageUpload?.(file);
+                }}
+                onClick={(e) => { e.stopPropagation(); secondInputRef.current?.click(); }}
+                title={secondImage ? '点击更换；悬停可粘贴替换' : '第二张整图：同一款椅子另一种状态（功能位打开 / 有人坐着）。点击选择、拖入或悬停粘贴 (Ctrl+V)'}
+                className={`relative w-[72px] shrink-0 aspect-square rounded-lg overflow-hidden cursor-pointer border transition-all group/second ${
+                  dragSecond
+                    ? 'border-[#B28C5A] ring-2 ring-[#B28C5A]/40 bg-[#F9F5EF]'
+                    : secondImage
+                      ? 'border-[#E5E0D8]'
+                      : `border-dashed ${hoverSecond ? 'border-[#B28C5A] bg-[#F9F5EF]' : 'border-[#E5E0D8] bg-[#FAF8F5]'}`
+                }`}
+              >
+                {secondImage ? (
+                  <>
+                    <img
+                      src={secondImage.startsWith('http') ? toThumbnailUrl(secondImage) : secondImage}
+                      onError={(e) => { if (e.currentTarget.src !== secondImage) e.currentTarget.src = secondImage; }}
+                      alt="第二张整图"
+                      className="w-full h-full object-cover"
+                    />
+                    {secondImage.startsWith('blob:') && (
+                      <div className="absolute inset-0 bg-white/50 flex items-center justify-center">
+                        <Loader2 className="w-4 h-4 text-[#B28C5A] animate-spin" />
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      title="移除第二张整图"
+                      onClick={(e) => { e.stopPropagation(); nodeData.onSecondImageRemove?.(); }}
+                      className="absolute top-1 right-1 w-4 h-4 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover/second:opacity-100 transition-opacity"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-stone-400">
+                    <Plus className="w-3.5 h-3.5 mb-0.5" />
+                    <span className="text-[9px] leading-tight text-center">第二张<br />整图</span>
+                  </div>
+                )}
+              </div>
+              <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+                <p className="text-[9px] leading-snug text-stone-400">
+                  放同款另一种状态的整图（功能位打开 / 有人坐着）。主图做左侧主场景，这张做右侧第二张画面；上面的细节图做圆形细节解析。
+                </p>
+                <button
+                  type="button"
+                  disabled={nodeData.templatePosterRunning || !secondImage || secondImage.startsWith('blob:')}
+                  onClick={(e) => { e.stopPropagation(); nodeData.onSingleChairPoster?.(); }}
+                  title={secondImage ? '用主图 + 第二张整图生成单椅双场景功能海报（出 2 张图，约 ￥1）' : '先在左边放第二张整图'}
+                  className="nodrag self-start flex items-center gap-1 text-white text-[10px] font-bold px-2 py-1 rounded-md bg-[#8C6F43] hover:bg-[#7A5F38] disabled:opacity-50 disabled:cursor-not-allowed transition-all whitespace-nowrap"
+                >
+                  {nodeData.templatePosterRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                  <span>{nodeData.templatePosterRunning ? '海报生成中' : '单椅功能海报'}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

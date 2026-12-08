@@ -231,8 +231,12 @@ function normalizeParams(raw: any): AgentActionParams | undefined {
     const urls = raw.attachmentUrls
       .filter((u: any) => typeof u === 'string' && /^(https:\/\/|\/api\/canvases\/assets\/)/.test(u.trim()))
       .map((u: string) => u.trim().slice(0, 2000))
-      .slice(0, 4);
+      .slice(0, 6);
     if (urls.length > 0) params.attachmentUrls = urls;
+  }
+  if (raw.singleChair === true || raw.singleChair === 'true') params.singleChair = true;
+  if (typeof raw.secondImageUrl === 'string' && /^(https:\/\/|\/api\/canvases\/assets\/)/.test(raw.secondImageUrl.trim())) {
+    params.secondImageUrl = raw.secondImageUrl.trim().slice(0, 2000);
   }
   if (Array.isArray(raw.detailSlots)) {
     const slots = raw.detailSlots.map((n: any) => Number(n)).filter((n: number) => Number.isInteger(n) && n >= 1 && n <= 3).slice(0, 4);
@@ -281,6 +285,11 @@ export function describePlanParams(actionId: AgentActionId, params?: AgentAction
     items.push({ label: `第 ${i + 1} 处`, value: `${e.oldText ? `「${e.oldText}」→` : ''}「${e.newText}」` })
   );
   if (params?.hint) items.push({ label: '要求', value: params.hint.length > 140 ? `${params.hint.slice(0, 140)}…` : params.hint });
+  if (actionId === 'template_poster' && params?.singleChair) {
+    items.push({ label: '版式', value: '单椅功能海报：左侧主场景 + 右侧第二张画面（同一场景）、圆形细节解析与功能清单' });
+    items.push({ label: '第二张整图', value: params.secondImageUrl ? '用你指定的那张' : '优先用产品节点上传的第二张整图，没有就从附图里认' });
+    items.push({ label: '出图', value: '2 张（每张约 ￥0.5，共约 ￥1），约 4–6 分钟' });
+  }
   if (params?.attachmentUrls?.length && actionId !== 'template_details') items.push({ label: '附图', value: `${params.attachmentUrls.length} 张（产品细节实拍会用来还原造型和做细节格，参考图用来定场景）` });
   if (params?.videoBrief) items.push({ label: '视频创意', value: params.videoBrief });
   if (params?.focusPoints?.length) items.push({ label: '展示重点', value: params.focusPoints.join('、') });
@@ -590,7 +599,7 @@ export function buildCanvasIndex(allNodes: any[] | undefined, conversationId?: s
     if (isProduct(n)) return '产品图';
     const d = n.data || {};
     const t = d.templatePoster?.template;
-    const base = t === 'A' ? '4/3海报' : t === 'B' ? '氛围海报' : t === 'C' ? '色卡海报' : d.withText ? '带字海报' : '图片';
+    const base = t === 'A' ? '4/3海报' : t === 'B' ? '氛围海报' : t === 'C' ? '色卡海报' : t === 'D' ? '单椅功能海报' : d.withText ? '带字海报' : '图片';
     return d.editedFrom || d.textEditedFrom ? `${base}修改版` : base;
   };
   const shown = images.slice(-limit).reverse();
@@ -600,6 +609,8 @@ export function buildCanvasIndex(allNodes: any[] | undefined, conversationId?: s
     const flags = [
       isProduct(n) ? from || '产品图' : kindOf(n),
       !isProduct(n) && from ? `出自${from}` : '',
+      // 节点上放了第二张整图：可以直接做单椅功能海报（template_poster + singleChair）
+      isProduct(n) && typeof d.secondImage === 'string' && /^(https?:|data:|\/api\/)/.test(d.secondImage) ? '已放第二张整图' : '',
       d.groupLocked ? '已锁定分组' : conversationId && d.conversationId && d.conversationId !== conversationId ? '别的对话生成' : ''
     ].filter(Boolean);
     return `${n.id}「${canvasNodeTitle(n) || kindOf(n)}」(${flags.join('/')})`;

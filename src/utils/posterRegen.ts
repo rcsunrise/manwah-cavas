@@ -12,7 +12,7 @@ export interface PosterRegenOption {
   params: AgentActionParams;
 }
 
-export const POSTER_KIND_NAME: Record<string, string> = { A: '4/3 产品海报', B: '氛围海报', C: '面料色卡海报' };
+export const POSTER_KIND_NAME: Record<string, string> = { A: '4/3 产品海报', B: '氛围海报', C: '面料色卡海报', D: '单椅功能海报' };
 
 /**
  * 模板海报的“再次生成”候选。模板海报不是企划屏的出图结果，不能走“纯净底图”那条再生成。
@@ -25,13 +25,21 @@ export function posterRegenOptions(tp: any): PosterRegenOption[] {
     return [{ label: '再出一版', hint: '换一个没用过的场景方向，重出主图（约 ￥0.5）', actionId: 'template_poster', params: nodeId ? { nodeId } : {} }];
   }
   if (tp.template === 'D') {
-    // 单椅双场景：要带上原来的附图（第二张整图 + 细节实拍）和要求，才能再走一次双场景版式
-    const attachmentUrls: string[] = Array.isArray(tp.attachmentUrls) ? tp.attachmentUrls : [];
+    // 单椅双场景：固定走单椅功能海报，带上原来的第二张整图和要求；细节实拍会从产品节点重新带上，这里不重复传
+    const second: string = typeof tp.secondImageUrl === 'string' ? tp.secondImageUrl : '';
+    const all: string[] = Array.isArray(tp.attachmentUrls) ? tp.attachmentUrls : [];
+    const attachmentUrls = second ? [] : all;
     return [{
       label: '再出一版',
       hint: '换一个场景重出两张画面（约 ￥1）',
       actionId: 'template_poster',
-      params: { ...(nodeId ? { nodeId } : {}), ...(attachmentUrls.length ? { attachmentUrls } : {}), ...(tp.hint ? { hint: tp.hint } : {}) }
+      params: {
+        ...(nodeId ? { nodeId } : {}),
+        singleChair: true,
+        ...(second ? { secondImageUrl: second } : {}),
+        ...(attachmentUrls.length ? { attachmentUrls } : {}),
+        ...(tp.hint ? { hint: tp.hint } : {})
+      }
     }];
   }
   if (tp.template === 'B') {

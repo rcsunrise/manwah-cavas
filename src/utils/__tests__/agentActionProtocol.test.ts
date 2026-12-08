@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { buildCanvasSummary, extractAgentActions, stripAgentActions } from '../agentActionProtocol';
 
 describe('agentActionProtocol', () => {
+  it('template_poster 的单椅功能海报参数：singleChair、secondImageUrl（只收 https / 画布素材地址），附图最多 6 张', () => {
+    const urls = Array.from({ length: 8 }, (_, i) => `https://x/${i}.jpg`);
+    const params = extractAgentActions(
+      `ok<agent_actions>${JSON.stringify({ plan: { actionId: 'template_poster', params: { singleChair: true, secondImageUrl: 'https://x/second.jpg', attachmentUrls: urls } } })}</agent_actions>`
+    ).planCard?.params;
+    expect(params?.singleChair).toBe(true);
+    expect(params?.secondImageUrl).toBe('https://x/second.jpg');
+    expect(params?.attachmentUrls).toHaveLength(6);
+    const bad = extractAgentActions(
+      `ok<agent_actions>${JSON.stringify({ plan: { actionId: 'template_poster', params: { secondImageUrl: 'javascript:alert(1)' } } })}</agent_actions>`
+    ).planCard?.params;
+    expect(bad?.secondImageUrl).toBeUndefined();
+  });
   it('parses a plan block and strips it from the visible text', () => {
     const text = '好的，把详情页扩到 8 屏。\n<agent_actions>{"plan": {"actionId": "generate_plan", "params": {"screenCount": 8}}, "suggestions": [{"label": "批量渲染", "actionId": "render_all"}]}</agent_actions>';
     const result = extractAgentActions(text);

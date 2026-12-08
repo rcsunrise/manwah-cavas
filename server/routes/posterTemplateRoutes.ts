@@ -189,7 +189,9 @@ router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
         detailCount: clampDetailCount(req.body?.detailCount),
         detailPhotoCount: Math.max(0, Math.min(MAX_DETAIL_CELLS, Math.round(Number(req.body?.detailPhotoCount) || 0))),
         // 产品节点里录入的标题 / 正文：原样上海报，没录入的才由模型写
-        fixedCopy: sanitizeFixedCopy(req.body?.fixedCopy)
+        fixedCopy: sanitizeFixedCopy(req.body?.fixedCopy),
+        // 产品节点 / 对话里点了“单椅功能海报”：固定走双场景版式（secondProduct=0 时让模型从附图里认第二张整图）
+        ...(req.body?.forceDual ? { forceDual: { secondProduct: Math.max(0, Math.min(12, Math.round(Number(req.body.forceDual.secondProduct) || 0))) } } : {})
       },
       userIdOf(req)
     );

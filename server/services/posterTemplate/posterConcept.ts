@@ -240,6 +240,11 @@ export interface PosterConceptInput {
   detailPhotoCount?: number;
   /** 用户在产品节点里录入的文案：原样使用，没录入的部分才由模型写 */
   fixedCopy?: PosterFixedCopy;
+  /**
+   * 用户点了“单椅功能海报”：固定走 dual 版式，不再让模型判断是不是单椅。
+   * secondProduct = 第二张整图在 attachments 里的序号（从 1 起）；0 = 用户没指定，让模型从附图里认。
+   */
+  forceDual?: { secondProduct: number };
 }
 
 /**
@@ -416,9 +421,17 @@ function functionEffectBlock(input: PosterConceptInput): string {
 
 /** 单椅 + 第二张整图（功能位打开 / 另一种状态）时改用双场景版式；只有带附图时才可能 */
 function dualLayoutBlock(input: PosterConceptInput): string {
-  if (!(input.attachments || []).length) return '';
+  const k = (input.attachments || []).length;
+  if (!k) return '';
+  const forced = input.forceDual;
+  const fixed = forced && forced.secondProduct >= 1 && forced.secondProduct <= k ? forced.secondProduct : 0;
+  const rule = !forced
+    ? '如果产品是单椅（只有一个座位），而且用户附图里有同一款产品的另一张整图、状态和产品图明显不同（功能位打开 / 躺平 / 脚踏伸出），layout 输出 "dual"，secondProduct 填那张附图的序号（从 1 起），它的 attachmentRoles 填 "product"；和产品图同一状态的重复整图不算。其余情况 layout 输出 "standard"，secondProduct 填 0。'
+    : fixed
+      ? `用户已指定做单椅双场景功能海报：layout 必须输出 "dual"，singleSeat 输出 true；附图${fixed} 是同款另一种状态的整图（功能位打开 / 有人使用），secondProduct 填 ${fixed}，它的 attachmentRoles 填 "product"，不当细节格用。`
+      : '用户已指定做单椅双场景功能海报：layout 必须输出 "dual"，singleSeat 输出 true；从附图里找出同一款产品另一种状态的整图（功能位打开 / 躺平 / 脚踏伸出 / 有人坐着），secondProduct 填它的序号（从 1 起），attachmentRoles 填 "product"；实在没有这样的整图才填 0。';
   return `[双场景版式（单椅 + 第二张整图时用）]
-如果产品是单椅（只有一个座位），而且用户附图里有同一款产品的另一张整图、状态和产品图明显不同（功能位打开 / 躺平 / 脚踏伸出），layout 输出 "dual"，secondProduct 填那张附图的序号（从 1 起），它的 attachmentRoles 填 "product"；和产品图同一状态的重复整图不算。其余情况 layout 输出 "standard"，secondProduct 填 0。
+${rule}
 dual 版式（4:3）：左半是产品图的竖幅主场景（不放人物，标题在上方居中，椅子上叠加功能符号）；右侧是取自产品色的深色面板，放第二张整图的同场景画面（用户要求的人物在上面放松地坐或躺）、3 个圆形细节特写和一列功能清单。dual 时：
 - 两张画面是同一个场景：scene 写成能同时容纳两张画面的同一处地方（左边竖幅、右边横幅），高级、电影感、空间纵深，配色与产品色和谐；单椅不配茶几，可以有一块低矮的石台或边几。
 - 命名：用户要求的字数与风格优先（如四字以内、和按摩有关、参考顾家 / 乐至宝的产品命名）；subtitle 改为一句完整的话，10–16 字，句号结尾，如“背部按摩，把休息调回自己的节奏。”。
@@ -719,7 +732,20 @@ export function sanitizeConcept(raw: any): PosterConcept {
   };
 }
 
+/**
+ * 点“单椅功能海报”时用户常常不写要求：补上双场景版式需要的两条——第二张画面有人物、展示产品确实有的功能。
+ * 用户已经写了人物 / 功能就不补。
+ */
+export function dualDefaultHint(hint: string | undefined): string {
+  const base = String(hint || '').trim();
+  const extra: string[] = [];
+  if (!wantsPerson(base)) extra.push('第二张画面里有一位人物放松地坐着使用这把椅子。');
+  if (!wantsFunctionEffects(base)) extra.push('展示这把椅子确实有的功能（如电动躺、按摩、加热、律动，以产品图、附图和产品信息为准，看不出依据的功能不要写）。');
+  return [base, ...extra].filter(Boolean).join('\n');
+}
+
 export async function generatePosterConcept(input: PosterConceptInput, userId = 'system'): Promise<PosterConcept> {
+  if (input.forceDual) input = { ...input, hint: dualDefaultHint(input.hint) };
   const { ai, isValidKey } = await createServerGenAI(userId);
   if (!ai || !isValidKey) throw new Error('POSTER_CONCEPT_UNAVAILABLE: 未配置可用的模型凭据');
 
@@ -812,14 +838,15 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
     // 单椅默认不放抱枕（用户明确要抱枕除外），场景 / 道具描述里写到的抱枕也去掉
     const seatVerdict = await singleSeatCheck;
     const modelSaysSingle = Boolean(concept.singleSeat);
-    concept.singleSeat = modelSaysSingle || isSingleSeatDna(input.dna) || seatVerdict === true;
+    // 用户点了“单椅功能海报”就按单椅处理
+    concept.singleSeat = Boolean(input.forceDual) || modelSaysSingle || isSingleSeatDna(input.dna) || seatVerdict === true;
     console.info(`[PosterConcept] 单椅判断：构思=${modelSaysSingle} DNA=${isSingleSeatDna(input.dna)} 视觉=${seatVerdict} → ${concept.singleSeat ? '不放抱枕' : '放抱枕'}${wantsPillow(input.hint) ? '（用户要求抱枕）' : ''}`);
     concept.pillows = wantsPillow(input.hint) || !concept.singleSeat;
     if (!concept.pillows) {
       concept.scene = stripPillowMentions(concept.scene);
       concept.props = stripPillowMentions(concept.props);
     }
-    applyDualLayout(concept, (input.attachments || []).map(a => Boolean(a?.data)));
+    applyDualLayout(concept, (input.attachments || []).map(a => Boolean(a?.data)), input.forceDual);
     fitDetailCount(concept, concept.layout === 'dual' ? 3 : clampDetailCount(input.detailCount));
     applyFixedCopy(concept, input.fixedCopy, input.detailPhotoCount || 0);
     // 模型挑的款式必须在候选里；没挑或挑了别的，按第一个候选
@@ -842,21 +869,26 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
  * 成立时：细节固定 3 格，第二张整图不当细节格用，不配茶几（单椅双场景版式没有茶几位）。
  * attachmentsPresent[i] 表示第 i+1 张附图读到了。
  */
-export function applyDualLayout(concept: PosterConcept, attachmentsPresent: boolean[]): void {
-  const sp = concept.secondProduct || 0;
-  const ok =
-    concept.layout === 'dual' &&
-    Boolean(concept.singleSeat) &&
-    sp >= 1 &&
-    sp <= attachmentsPresent.length &&
-    attachmentsPresent[sp - 1] &&
-    (concept.attachmentRoles?.[sp - 1] ?? 'product') !== 'scene';
+export function applyDualLayout(concept: PosterConcept, attachmentsPresent: boolean[], forced?: { secondProduct: number }): void {
+  // 用户指定了第二张整图：以用户为准，不看模型的 layout / singleSeat / 用途判断
+  const fixed = forced && forced.secondProduct >= 1 && forced.secondProduct <= attachmentsPresent.length ? forced.secondProduct : 0;
+  const sp = fixed || concept.secondProduct || 0;
+  const ok = forced
+    ? sp >= 1 && sp <= attachmentsPresent.length && attachmentsPresent[sp - 1] && (fixed > 0 || (concept.attachmentRoles?.[sp - 1] ?? 'product') !== 'scene')
+    : concept.layout === 'dual' &&
+      Boolean(concept.singleSeat) &&
+      sp >= 1 &&
+      sp <= attachmentsPresent.length &&
+      attachmentsPresent[sp - 1] &&
+      (concept.attachmentRoles?.[sp - 1] ?? 'product') !== 'scene';
   if (!ok) {
     concept.layout = 'standard';
     delete concept.secondProduct;
     return;
   }
   concept.layout = 'dual';
+  concept.secondProduct = sp;
+  if (forced) concept.singleSeat = true;
   if (concept.attachmentRoles) concept.attachmentRoles[sp - 1] = 'product';
   for (const d of concept.details) if (d.photo === sp) delete d.photo;
 }

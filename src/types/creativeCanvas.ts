@@ -228,8 +228,12 @@ export interface AgentActionParams {
   videoRatio?: string;
   /** 参考图（对话里用户发的图片地址）：视频参考图（不填时用画布产品主图）；4/3 产品海报的场景参考（主场景按它出图，版式仍按 4/3） */
   referenceImageUrl?: string;
-  /** 4/3 产品海报：用户随消息附的图（产品局部实拍、其他角度或参考图，由构思逐张判断用途），最多 4 张 */
+  /** 4/3 产品海报：用户随消息附的图（产品局部实拍、其他角度或参考图，由构思逐张判断用途），最多 6 张 */
   attachmentUrls?: string[];
+  /** template_poster：固定走单椅功能海报（模板 D，双场景，出 2 张图） */
+  singleChair?: boolean;
+  /** template_poster + singleChair：第二张整图（同款另一种状态）；不填用产品节点上传的第二张整图，再没有就从附图里认 */
+  secondImageUrl?: string;
   /** template_details：attachmentUrls 每张对应底部第几格（从 1 起，左到右）；不填自动按部位对应 */
   detailSlots?: number[];
   /** template_details：同时改的细节格文案 */
@@ -344,6 +348,12 @@ export interface ProductImageNodeData extends Record<string, unknown> {
   onDetailImageUpload?: (index: number, file: File) => void;
   onDetailImageRemove?: (index: number) => void;
   onDetailSlotsChange?: (count: number) => void;
+  /** 单椅功能海报（模板 D）的第二张整图：同款另一种状态（功能位打开 / 有人坐） */
+  secondImage?: string | null;
+  onSecondImageUpload?: (file: File) => void;
+  onSecondImageRemove?: () => void;
+  /** 用这张产品图 + 第二张整图生成单椅功能海报（固定走模板 D） */
+  onSingleChairPoster?: () => void;
 }
 
 export type CoffeeTableSeries = 'noble' | 'gentleman' | 'meiju';

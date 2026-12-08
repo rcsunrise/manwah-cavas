@@ -42,6 +42,7 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
   const addInputRef = useRef<HTMLInputElement>(null);
   const detailInputRef = useRef<HTMLInputElement>(null);
   const pickSlotRef = useRef(0);
+  const secondInputRef = useRef<HTMLInputElement>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
   // AI 反推文案：正在反推哪一格（main / d0…）、出错信息
@@ -463,6 +464,72 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
                     ))}
                   </div>
                   <p className="mt-1 text-[11px] text-stone-400">空着的格子由 AI 从主图里裁细节</p>
+                </section>
+              )}
+
+              {/* 单椅功能海报：第二张整图（同款另一种状态）+ 启动按钮，固定走双场景版式 */}
+              {d.onSecondImageUpload && d.imageUrl && (
+                <section>
+                  <input
+                    ref={secondInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = Array.from(e.target.files || []).find(x => x.type.startsWith('image/'));
+                      if (f) d.onSecondImageUpload?.(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <p className="text-xs font-bold text-[#2C2A29] mb-1.5">
+                    单椅功能海报 <span className="font-normal text-stone-400">左右双场景 · 出 2 张图约 ￥1</span>
+                  </p>
+                  <div className="flex items-stretch gap-2">
+                    <div className="relative w-24 shrink-0 aspect-square">
+                      <button
+                        type="button"
+                        onClick={() => secondInputRef.current?.click()}
+                        className={`w-full h-full rounded-xl overflow-hidden border ${d.secondImage ? 'border-[#E5E0D8]' : 'border-dashed border-[#E5E0D8] bg-[#FAF8F5]'}`}
+                        aria-label={d.secondImage ? '更换第二张整图' : '添加第二张整图'}
+                      >
+                        {d.secondImage ? (
+                          <img src={thumb(d.secondImage)} onError={e => { if (d.secondImage && e.currentTarget.src !== d.secondImage) e.currentTarget.src = d.secondImage; }} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="w-full h-full flex flex-col items-center justify-center text-stone-400">
+                            <Plus className="w-5 h-5" />
+                            <span className="text-[11px]">第二张整图</span>
+                          </span>
+                        )}
+                        {d.secondImage?.startsWith('blob:') && (
+                          <span className="absolute inset-0 bg-white/50 flex items-center justify-center">
+                            <Loader2 className="w-5 h-5 text-[#B28C5A] animate-spin" />
+                          </span>
+                        )}
+                      </button>
+                      {d.secondImage && (
+                        <button
+                          type="button"
+                          onClick={() => d.onSecondImageRemove?.()}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"
+                          aria-label="移除第二张整图"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                      <p className="text-[11px] leading-snug text-stone-400">同款另一种状态的整图（功能位打开 / 有人坐着），做右侧第二张画面</p>
+                      <button
+                        type="button"
+                        disabled={d.templatePosterRunning || !d.secondImage || d.secondImage.startsWith('blob:')}
+                        onClick={() => { d.onSingleChairPoster?.(); setOpenId(null); }}
+                        className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#8C6F43] text-white text-[13px] font-bold active:bg-[#7A5F38] disabled:opacity-50"
+                      >
+                        {d.templatePosterRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                        {d.templatePosterRunning ? '海报生成中' : '单椅功能海报'}
+                      </button>
+                    </div>
+                  </div>
                 </section>
               )}
 

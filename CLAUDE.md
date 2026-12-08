@@ -18,7 +18,7 @@
 - 文案 AI 反推：产品节点“填写文案”的标题框写特点 → 点「AI 反推」（细节格是 ✦），POST /api/poster-templates/copy-from-image（copyFromImage.ts，模型同智能体默认 gpt-6-astra，失败换 sol；不出图不扣点）。主文案 → 标题 + 正文（副标题\n灵感），细节格有实拍看实拍，否则看产品图。特点存在 aiHints，标题仍等于上次 aiTitle 时再点会沿用原特点重写。
 
 ## 单椅双场景功能海报（模板 D，server/services/posterTemplate/singleChairPoster.ts，路由 /api/poster-templates/template-d/*）
-- 触发：仍走 4/3 产品海报（/concept）。单椅 + 附图里有同款另一状态的整图（功能位打开 / 人物使用）时，构思输出 layout='dual'、secondProduct=附图序号；applyDualLayout 校验不成立就退回模板 A。
+- 触发：仍走 /concept。明确入口：产品节点（和手机端产品栏）“单椅功能海报”区放第二张整图（data.secondImage）→ 点「单椅功能海报」；对话快捷按钮“单椅功能海报”；智能体 template_poster 带 singleChair:true（可带 secondImageUrl）。这几条都传 forceDual，服务端固定走 dual、按单椅处理，没写要求时 dualDefaultHint 补人物和功能；第二张整图优先 secondImageUrl → 节点 secondImage → 让模型从对话附图里认，认不出就停在构思（不出图不扣点）。普通 4/3 按钮不带第二张整图；只有对话附图时仍由模型自动判断 layout='dual'，applyDualLayout 校验不成立就退回模板 A。
 - 出 2 张图（共 10000 点 = ￥1）：shot=main 竖幅 2:3 主场景（无人物），shot=second 横幅 4:3（第二张整图 + 主场景做场景参考，人物在这张）。compose 不出图。
 - 版式 2048×1536：左 976px 主场景 + 居中标题 + 按摩透视窗/热浪/律动符号与图标徽章；右侧面板色取自椅子颜色压深，放靠背大圆 + 按摩机芯示意小圆、第二张画面（右侧大弧框）、扶手侧袋圆、功能清单、座面圆。
 - 前端：handleGenerateTemplatePoster 里 concept.layout==='dual' 分支，节点 id `template-poster-d-*`，templatePoster.template === 'D'；对话附图上限放宽到 6 张。换细节格（swap-details）、成片只支持模板 A。

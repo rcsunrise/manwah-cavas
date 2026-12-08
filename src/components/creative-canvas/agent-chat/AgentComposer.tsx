@@ -254,7 +254,7 @@ export const AgentComposer: React.FC<AgentComposerProps> = ({
         ...action,
         params: {
           ...(action.params || {}),
-          ...(readyImageUrls.length > 0 ? { attachmentUrls: readyImageUrls.slice(0, 4) } : {}),
+          ...(readyImageUrls.length > 0 ? { attachmentUrls: readyImageUrls.slice(0, 6) } : {}),
           ...(product ? { nodeId: product.id } : {}),
           ...(hint ? { hint: hint.slice(0, 1500) } : {})
         }
