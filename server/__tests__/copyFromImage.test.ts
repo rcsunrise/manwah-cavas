@@ -9,8 +9,8 @@ describe('海报文案反推', () => {
     expect(copyPrompt('detail', '侧袋', { hasDetailPhoto: false })).toContain('还没有实拍');
     // 5–6 格底部只放得下一行：一句短句；3 格写完整的话
     expect(copyPrompt('detail', '', { detailCount: 6 })).toContain('一句 10–16 字的短句');
-    expect(copyPrompt('detail', '', { detailCount: 3 })).toContain('26–40 字');
-    expect(copyPrompt('detail', '', { detailCount: 4 })).toContain('22–32 字');
+    expect(copyPrompt('detail', '', { detailCount: 3 })).toContain('18–26 字');
+    expect(copyPrompt('detail', '', { detailCount: 4 })).toContain('16–22 字');
   });
 
   it('学同行沙发海报：细节标题要写出部位名，不要意象化', () => {

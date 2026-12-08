@@ -67,11 +67,11 @@ describe('poster fixed copy · user-entered text', () => {
     expect(three).toContain(detailDescRule(3));
     expect(three).toContain(SUBTITLE_RULE);
     expect(three).toContain(INSPIRATION_RULE);
-    expect(three).toContain('26–40 字');
+    expect(three).toContain('18–26 字');
     expect(three).toContain('不要写成“防伪、溯源、智能”');
     expect(three).not.toContain('要有语言艺术');
     expect(three).not.toContain('功能 · 工艺 · 情绪');
-    expect(buildConceptPrompt({ detailCount: 4 })).toContain('22–32 字');
+    expect(buildConceptPrompt({ detailCount: 4 })).toContain('16–22 字');
     expect(buildConceptPrompt({ detailCount: 6 })).toContain('一句 10–16 字的短句');
     // 反推用的是同一份规则
     expect(copyPrompt('detail', '', { detailCount: 3 })).toContain(DETAIL_TITLE_RULE);
