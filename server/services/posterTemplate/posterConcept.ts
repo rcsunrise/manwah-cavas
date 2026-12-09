@@ -103,12 +103,17 @@ async function askSingleSeat(image: { data: string; mimeType: string }, userId: 
   }
 }
 
+/** 说明是多座沙发 / 组合的字眼：出现时 DNA 里的“单人位、单人功能位”只是其中一个座位 */
+const MULTI_SEAT_RE = /双人|三人|四人|多人|[2-9２-９]\s*人|[二三四五]\s*人位|[1-9]\s*[+＋]\s*[1-9]|组合|转角|L\s*型|模块|贵妃位|sectional|loveseat|[2-9]\s*-?\s*seat/i;
+
 const SINGLE_SEAT_RE = /单椅|单人|单位沙发|1\s*人位|一人位|休闲椅|功能椅|躺椅|摇椅|老虎椅|贵妃椅|懒人椅|按摩椅|armchair|recliner|lounge\s*chair|accent\s*chair/i;
 
 /** DNA 的品类 / 名称是否说明这是单椅 */
 export function isSingleSeatDna(dna: any): boolean {
   if (!dna) return false;
   const text = [dna.subcategory, dna.category, dna.name, dna.productName].filter(x => typeof x === 'string').join(' ');
+  // “2+1 模块式功能沙发组合（双人座模块＋右侧单人功能位）”里的“单人”说的是其中一个座位，不是单椅（12-09 霞栖、悬衡）
+  if (MULTI_SEAT_RE.test(text)) return false;
   return SINGLE_SEAT_RE.test(text);
 }
 

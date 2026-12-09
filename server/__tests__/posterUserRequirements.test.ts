@@ -139,6 +139,11 @@ describe('单椅默认不放抱枕', () => {
   it('DNA 品类是单椅时构思和出图都不放抱枕', () => {
     expect(isSingleSeatDna({ subcategory: '功能单椅' })).toBe(true);
     expect(isSingleSeatDna({ category: '三人位沙发' })).toBe(false);
+    // 12-09 霞栖、悬衡：组合沙发 DNA 里写了“单人功能位”，被当成单椅 → 不放抱枕、茶几放到侧面
+    expect(isSingleSeatDna({ subcategory: '2+1 模块式功能沙发组合（双人座模块＋右侧单人功能位＋中置置物台）' })).toBe(false);
+    expect(isSingleSeatDna({ subcategory: '三人位电动沙发，右侧单人位可躺' })).toBe(false);
+    expect(isSingleSeatDna({ subcategory: '单人多功能头等舱沙发椅' })).toBe(true);
+    expect(isSingleSeatDna({ subcategory: '单人位电动功能沙发' })).toBe(true);
     expect(buildConceptPrompt({ dna: { subcategory: '单人功能沙发' } })).toContain(NO_PILLOW_RULE);
     const hero = buildTemplateAHeroPrompt(sanitizeConcept({ name: '泊暖', singleSeat: true, pillows: false, props: '胡桃木茶几，一对焦糖色几何抱枕，羊毛地毯' }));
     expect(hero).toContain('沙发上不放抱枕');
