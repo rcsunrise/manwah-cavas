@@ -2,6 +2,7 @@ import { createServerGenAI } from '../../utils/aiClient';
 import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
+import { TEXT_MODEL_CHAIN } from '../../ai/textModelChain';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
 import { findSceneDirection, namesCollide, pickSceneCandidates, SceneDirection } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
@@ -334,10 +335,12 @@ export function clampDetailCount(n: unknown): number {
 }
 
 // 路由平台目前只开通 gemini-3.6-flash，放最前面省掉两次失败往返
+// 这个名字会被文本模型链（server/ai/textModelChain.ts）改写成 gemini-3-flash-preview → gpt-6.1-sol → gpt-6-sol，
+// 每个限时 75 秒；网关上 gemini-3-flash-preview 没开通会立即失败，所以实际是 gpt-6.1-sol 在写构思
 const CONCEPT_MODELS = ['gemini-3.6-flash'];
 /**
- * 构思一次最多等多久：正常 1 分多钟出结果；网关不通时以前要等满 gemini 360 秒 + 3 个对话模型各 120 秒（12-09 实测 9 分 10 秒）才报错。
- * gemini 最多 150 秒，剩下的时间按顺序给对话模型兜底，整体 4 分钟内一定有结果或报错。
+ * 构思一次最多等多久：正常 1 分多钟出结果；网关不通时以前要等满模型链 + 3 个对话模型各 120 秒（12-09 实测 9 分 10 秒）才报错。
+ * 模型链最多 150 秒（正好够 gpt-6.1-sol、gpt-6-sol 各 75 秒），剩下的时间先给链里没有的 gpt-6-astra 兜底，整体 4 分钟内一定有结果或报错。
  */
 export const CONCEPT_BUDGET_MS = 240_000;
 export const CONCEPT_GEMINI_TIMEOUT_MS = 150_000;
@@ -345,6 +348,12 @@ export const CONCEPT_GEMINI_TIMEOUT_MS = 150_000;
 const CONCEPT_MIN_FALLBACK_MS = 20_000;
 /** “是不是单椅”只是辅助判断，最多等 40 秒 */
 const SINGLE_SEAT_TIMEOUT_MS = 40_000;
+
+/** 兜底对话模型：模型链里刚试过的放后面，先试链里没有的（gpt-6-astra），不把时间花在刚失败的模型上 */
+export function conceptFallbackModels(): string[] {
+  const inChain = (m: string) => (TEXT_MODEL_CHAIN as readonly string[]).includes(m);
+  return [...CHAT_FALLBACK_MODELS.filter(m => !inChain(m)), ...CHAT_FALLBACK_MODELS.filter(inChain)];
+}
 
 /** p 在 ms 内没结果就按超时失败（底层请求自己的超时 / 网络重试可能更长，这里统一兜住） */
 export function withDeadline<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -838,7 +847,7 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
     // gemini 原生通道不可用时，在剩下的时间里依次改走 chat/completions 的对话模型
     const fallbackPrompt = concept ? '' : buildConceptPrompt({ ...input, used: avoid, sceneDirection: direction, sceneCandidates: candidates, angle, tableStyle, tableCandidates, tableCatalog });
     const fallbackImages = orderedImages.map(img => ({ mimeType: img.mimeType || 'image/jpeg', data: img.data.replace(/^data:[^;]+;base64,/, '') }));
-    for (const model of concept ? [] : CHAT_FALLBACK_MODELS) {
+    for (const model of concept ? [] : conceptFallbackModels()) {
       if (left() < CONCEPT_MIN_FALLBACK_MS) break;
       try {
         const fb = await withDeadline(

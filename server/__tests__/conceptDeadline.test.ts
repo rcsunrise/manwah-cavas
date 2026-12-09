@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONCEPT_BUDGET_MS, CONCEPT_GEMINI_TIMEOUT_MS, withDeadline } from '../services/posterTemplate/posterConcept';
+import { CONCEPT_BUDGET_MS, CONCEPT_GEMINI_TIMEOUT_MS, conceptFallbackModels, withDeadline } from '../services/posterTemplate/posterConcept';
 
 describe('构思超时', () => {
   it('按时完成就原样返回', async () => {
@@ -16,5 +16,11 @@ describe('构思超时', () => {
   it('网关不通时 4 分钟内报错，gemini 给兜底模型留出时间', () => {
     expect(CONCEPT_BUDGET_MS).toBeLessThanOrEqual(240_000);
     expect(CONCEPT_GEMINI_TIMEOUT_MS).toBeLessThan(CONCEPT_BUDGET_MS - 60_000);
+  });
+
+  it('兜底先试模型链里没有的 gpt-6-astra，刚试过的 sol 放后面', () => {
+    const order = conceptFallbackModels();
+    expect(order[0]).toBe('gpt-6-astra');
+    expect(order).toHaveLength(3);
   });
 });
