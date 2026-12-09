@@ -27,3 +27,15 @@ describe('同一项目查出多行画布时取对的那一行', async () => {
     expect(pickCanvasRow([], '544b')).toBeNull();
   });
 });
+
+describe('占位画布编号', async () => {
+  const { isPlaceholderCanvasId } = await import('../routes/canvasRoutes');
+  it('latest / new / default_project 及带 canvas_ 前缀的都算占位，真实编号不算', () => {
+    for (const id of ['latest', 'canvas_latest', 'canvas_canvas_latest', 'new', 'canvas_new', 'default_project', 'undefined', '']) {
+      expect(isPlaceholderCanvasId(id)).toBe(true);
+    }
+    for (const id of ['7c911358-c8d1-4057-80dc-8411aa000000', 'canvas_7c911358-c8d1-4057-80dc-8411aa000000', 'latest2']) {
+      expect(isPlaceholderCanvasId(id)).toBe(false);
+    }
+  });
+});

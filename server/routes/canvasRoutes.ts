@@ -722,6 +722,17 @@ async function findCanvasOwner(rawId: string): Promise<string | null> {
   return mem?.user_id || mem?.created_by || null;
 }
 
+/**
+ * 前端还没拿到画布编号时（/creative-canvas/new、项目没加载完）用的占位编号。
+ * 数据库里 canvas_latest 早被某个账号存过，归属检查会把其他人的上传全拒掉（12-09 对话贴图报“无权访问该画布”）。
+ */
+const PLACEHOLDER_CANVAS_IDS = new Set(['latest', 'new', 'default_project', 'undefined', 'null', '']);
+export function isPlaceholderCanvasId(rawId: string): boolean {
+  let id = String(rawId ?? '').trim();
+  while (id.startsWith('canvas_')) id = id.slice('canvas_'.length);
+  return PLACEHOLDER_CANVAS_IDS.has(id);
+}
+
 async function assertCanvasAccess(req: AuthenticatedRequest, rawId: string): Promise<string | null> {
   const user = req.user;
   if (!user) throw new AppError('请先登录', 401, 'UNAUTHORIZED');
@@ -875,7 +886,12 @@ router.get('/:canvasId', async (req: AuthenticatedRequest, res: Response, next: 
  */
 router.post('/:canvasId/inline-images', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    await assertCanvasAccess(req, String(req.params.canvasId));
+    // 占位画布不属于任何人：只要登录就能传图（图片只是存起来拿地址，不读写画布内容）
+    if (isPlaceholderCanvasId(String(req.params.canvasId))) {
+      if (!req.user) throw new AppError('请先登录', 401, 'UNAUTHORIZED');
+    } else {
+      await assertCanvasAccess(req, String(req.params.canvasId));
+    }
     const dataUrl = String(req.body?.dataUrl || '');
     if (!/^data:image\/[a-z0-9.+-]+;base64,/i.test(dataUrl) || dataUrl.length > 40 * 1024 * 1024) {
       return res.status(400).json({ success: false, error: { message: 'dataUrl must be a base64 image', code: 'INVALID_INLINE_IMAGE' } });
