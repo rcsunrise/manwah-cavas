@@ -1,7 +1,7 @@
 import { createServerGenAI } from '../../utils/aiClient';
 import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
-import { chatCompletionText } from './chatFallback';
+import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
 import { findSceneDirection, namesCollide, pickSceneCandidates, SceneDirection } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
@@ -82,12 +82,17 @@ const SINGLE_SEAT_QUESTION = '图中这件家具是不是单人座（只有一�
 /** 单独问一次视觉模型“是不是单椅”（构思 JSON 里的 singleSeat 字段模型常常顺手填 false，不可靠）；看不了时返回 null */
 async function askSingleSeat(image: { data: string; mimeType: string }, userId: string): Promise<boolean | null> {
   try {
-    const r = await chatCompletionText({
-      prompt: SINGLE_SEAT_QUESTION,
-      images: [{ mimeType: image.mimeType || 'image/jpeg', data: image.data.replace(/^data:[^;]+;base64,/, '') }],
-      temperature: 0,
-      userId
-    });
+    const r = await withDeadline(
+      chatCompletionText({
+        prompt: SINGLE_SEAT_QUESTION,
+        images: [{ mimeType: image.mimeType || 'image/jpeg', data: image.data.replace(/^data:[^;]+;base64,/, '') }],
+        temperature: 0,
+        userId,
+        timeoutMs: SINGLE_SEAT_TIMEOUT_MS
+      }),
+      SINGLE_SEAT_TIMEOUT_MS,
+      '单椅判断'
+    );
     if (/^\s*是/.test(r.text)) return true;
     if (/^\s*否/.test(r.text)) return false;
     return null;
@@ -330,6 +335,25 @@ export function clampDetailCount(n: unknown): number {
 
 // 路由平台目前只开通 gemini-3.6-flash，放最前面省掉两次失败往返
 const CONCEPT_MODELS = ['gemini-3.6-flash'];
+/**
+ * 构思一次最多等多久：正常 1 分多钟出结果；网关不通时以前要等满 gemini 360 秒 + 3 个对话模型各 120 秒（12-09 实测 9 分 10 秒）才报错。
+ * gemini 最多 150 秒，剩下的时间按顺序给对话模型兜底，整体 4 分钟内一定有结果或报错。
+ */
+export const CONCEPT_BUDGET_MS = 240_000;
+export const CONCEPT_GEMINI_TIMEOUT_MS = 150_000;
+/** 剩余时间不够一次对话模型构思就不再试 */
+const CONCEPT_MIN_FALLBACK_MS = 20_000;
+/** “是不是单椅”只是辅助判断，最多等 40 秒 */
+const SINGLE_SEAT_TIMEOUT_MS = 40_000;
+
+/** p 在 ms 内没结果就按超时失败（底层请求自己的超时 / 网络重试可能更长，这里统一兜住） */
+export function withDeadline<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} ${Math.round(ms / 1000)} 秒内没有响应`)), Math.max(0, ms));
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
 
 const DEFAULT_DETAILS: PosterDetailConcept[] = [
   { key: 'armrest', locate: '沙发离镜头最近一侧的完整扶手（从扶手顶面到落地处、从前端到与靠背相接处，整只扶手都在框内）', title: '饱满软包扶手', desc: '饱满扶手柔软包裹，倚靠自然放松。' },
@@ -784,13 +808,21 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
       : used;
     const parts = [...imageParts, { text: buildConceptPrompt({ ...input, used: avoid, sceneDirection: direction, sceneCandidates: candidates, angle, tableStyle, tableCandidates, tableCatalog }) }];
     let concept: PosterConcept | null = null;
+    const deadline = Date.now() + CONCEPT_BUDGET_MS;
+    const left = () => deadline - Date.now();
     for (const model of CONCEPT_MODELS) {
+      if (left() < CONCEPT_MIN_FALLBACK_MS) break;
       try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: [{ role: 'user', parts }],
-          config: { temperature: 1, responseMimeType: 'application/json' }
-        });
+        const wait = Math.min(CONCEPT_GEMINI_TIMEOUT_MS, left() - CONCEPT_MIN_FALLBACK_MS);
+        const response = await withDeadline(
+          ai.models.generateContent({
+            model,
+            contents: [{ role: 'user', parts }],
+            config: { temperature: 1, responseMimeType: 'application/json', abortSignal: AbortSignal.timeout(wait) }
+          }),
+          wait,
+          model
+        );
         const text = String(response.text || '').replace(/```json|```/g, '');
         const match = text.match(/\{[\s\S]*\}/);
         if (!match) throw new Error('模型未返回 JSON');
@@ -800,27 +832,36 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
         lastErr = err;
         console.warn(`[PosterConcept] ${model} 生成海报概念失败:`, err?.message || err);
         // 通道不可用 / 网络不通时不再逐个等超时，直接走对话模型兜底
-        if (/model_not_found|no available channel|unknown provider|fetch failed/i.test(String(err?.message || err))) break;
+        if (/model_not_found|no available channel|unknown provider|fetch failed|没有响应|aborted/i.test(String(err?.message || err))) break;
       }
     }
-    if (!concept) {
-      // gemini 原生通道全部不可用时，改走 chat/completions 的对话模型
+    // gemini 原生通道不可用时，在剩下的时间里依次改走 chat/completions 的对话模型
+    const fallbackPrompt = concept ? '' : buildConceptPrompt({ ...input, used: avoid, sceneDirection: direction, sceneCandidates: candidates, angle, tableStyle, tableCandidates, tableCatalog });
+    const fallbackImages = orderedImages.map(img => ({ mimeType: img.mimeType || 'image/jpeg', data: img.data.replace(/^data:[^;]+;base64,/, '') }));
+    for (const model of concept ? [] : CHAT_FALLBACK_MODELS) {
+      if (left() < CONCEPT_MIN_FALLBACK_MS) break;
       try {
-        const fb = await chatCompletionText({
-          prompt: buildConceptPrompt({ ...input, used: avoid, sceneDirection: direction, sceneCandidates: candidates, angle, tableStyle, tableCandidates, tableCatalog }),
-          images: orderedImages.map(img => ({ mimeType: img.mimeType || 'image/jpeg', data: img.data.replace(/^data:[^;]+;base64,/, '') })),
-          temperature: 1,
-          userId
-        });
+        const fb = await withDeadline(
+          chatCompletionText({ prompt: fallbackPrompt, images: fallbackImages, temperature: 1, userId, models: [model], timeoutMs: left() }),
+          left(),
+          model
+        );
         const m = fb.text.replace(/```json|```/g, '').match(/\{[\s\S]*\}/);
         if (!m) throw new Error('模型未返回 JSON');
         concept = sanitizeConcept(JSON.parse(m[0]));
         console.info(`[PosterConcept] gemini 通道不可用，已改用 ${fb.model} 生成概念`);
       } catch (fbErr: any) {
         lastErr = fbErr;
+        console.warn(`[PosterConcept] 兜底 ${model} 生成海报概念失败:`, fbErr?.message || fbErr);
       }
+      if (concept) break;
     }
-    if (!concept) break;
+    if (!concept) {
+      if (left() < CONCEPT_MIN_FALLBACK_MS) {
+        throw new Error(`POSTER_CONCEPT_FAILED: 模型网关 ${Math.round(CONCEPT_BUDGET_MS / 60000)} 分钟内没有给出构思（网络或网关临时中断，最后一次错误：${lastErr?.message || '超时'}），没有出图、没有扣点，稍后重试即可`);
+      }
+      break;
+    }
     // 模型选的方向必须在候选里；没选或选了别的，按第一个候选记
     concept.sceneDirection =
       direction?.id ||
