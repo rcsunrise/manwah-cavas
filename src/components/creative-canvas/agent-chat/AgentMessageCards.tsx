@@ -24,7 +24,7 @@ interface AgentMessageCardsProps {
 
 /** 网络抖动、网关超时这类错误，通常再试一次就好 */
 export function isTransientTaskError(detail?: string): boolean {
-  return /UND_ERR|ECONNRESET|ETIMEDOUT|socket|fetch failed|超时|timeout|HTTP 5\d\d|502|503|504|网络|network/i.test(detail || '');
+  return /UND_ERR|ECONNRESET|ETIMEDOUT|socket|fetch failed|Failed to fetch|连接中断|超时|timeout|HTTP 5\d\d|502|503|504|网络|network/i.test(detail || '');
 }
 
 const ClarifyCardView: React.FC<{

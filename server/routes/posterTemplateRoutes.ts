@@ -22,6 +22,7 @@ import { buildFabricPillowPrompt, FABRIC_SOFA_PROMPT, generateFabricConcept, san
 import { generateTextileConcept, sanitizeTextileConcept } from '../services/posterTemplate/textileConcept';
 import { composeTextilePoster, deriveBackground, resolveTextileLayout, TEXTILE_MAX_SWATCHES, textileLayoutOf, textileMoodAspectFor } from '../services/posterTemplate/textilePoster';
 import { copyFromImage } from '../services/posterTemplate/copyFromImage';
+import { posterJobMiddleware, posterJobPollHandler } from '../services/posterTemplate/posterJobs';
 import {
   centerSquare,
   composeFabricPoster,
@@ -47,6 +48,9 @@ import {
  */
 const router = Router();
 router.use(optionalAuthenticateToken as any);
+// 带 X-Poster-Job: 1 的请求改走后台任务（先回 jobId，前端长轮询），不受云端单次请求 300 秒上限影响
+router.get('/jobs/:id', ((req: AuthenticatedRequest, res: Response) => posterJobPollHandler(userIdOf)(req as any, res)) as any);
+router.use(((req: AuthenticatedRequest, res: Response, next: any) => posterJobMiddleware(userIdOf)(req as any, res, next)) as any);
 
 const DEFAULT_HERO_MODEL = 'gpt-image-2.6-flare-c';
 
@@ -139,6 +143,7 @@ router.post('/copy-from-image', async (req: AuthenticatedRequest, res: Response)
 });
 
 router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
+  const startedAt = Date.now();
   try {
     const { productImage, referenceImage, dna, hint, planContext, used } = req.body || {};
     // 同一产品已出过的海报（只取需要的字段，最多 12 条）
@@ -178,6 +183,7 @@ router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
       : undefined;
     const concept = await generatePosterConcept(
       {
+        startedAt,
         dna,
         tableCatalog,
         productImage: product,

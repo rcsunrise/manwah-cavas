@@ -1,8 +1,6 @@
-import { createServerGenAI } from '../../utils/aiClient';
 import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
-import { TEXT_MODEL_CHAIN } from '../../ai/textModelChain';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
 import { findSceneDirection, namesCollide, pickSceneCandidates, SceneDirection } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
@@ -220,6 +218,8 @@ export interface UsedPosterConcept {
 }
 
 export interface PosterConceptInput {
+  /** 请求到达服务端的时间：构思时限从这里算起（读图、拼茶几目录也算在内），不传就从开始构思算 */
+  startedAt?: number;
   dna?: any;
   /** 产品图（data URL 或纯 base64），让模型看得到真实造型 */
   productImage?: { data: string; mimeType: string };
@@ -339,25 +339,39 @@ export function clampDetailCount(n: unknown): number {
   return Number.isFinite(v) ? Math.min(MAX_DETAIL_CELLS, Math.max(MIN_DETAIL_CELLS, v)) : MIN_DETAIL_CELLS;
 }
 
-// 路由平台目前只开通 gemini-3.6-flash，放最前面省掉两次失败往返
-// 这个名字会被文本模型链（server/ai/textModelChain.ts）改写成 gemini-3-flash-preview → gpt-6.1-sol → gpt-6-sol，
-// 每个限时 75 秒；网关上 gemini-3-flash-preview 没开通会立即失败，所以实际是 gpt-6.1-sol 在写构思
-const CONCEPT_MODELS = ['gemini-3.6-flash'];
 /**
- * 构思一次最多等多久：正常 1 分多钟出结果；网关不通时以前要等满模型链 + 3 个对话模型各 120 秒（12-09 实测 9 分 10 秒）才报错。
- * 模型链最多 150 秒（正好够 gpt-6.1-sol、gpt-6-sol 各 75 秒），剩下的时间先给链里没有的 gpt-6-astra 兜底，整体 4 分钟内一定有结果或报错。
+ * 构思同时发给这两个对话模型，谁先返回可用 JSON 就用谁，另一个立即取消。
+ * 以前先走 gemini 原生通道（网关没开通，实际是 gpt-6.1-sol、gpt-6-sol 各等 75 秒）再兜底 astra，
+ * 慢的时候一次构思 3–4 分钟；并发后正常 1 分钟左右，多花一次文本调用（约 ￥0.05–0.13）。
+ */
+export const CONCEPT_RACE_MODELS = ['gpt-6-astra', 'gpt-6.1-sol'];
+/** 两个都失败时，剩余时间里再试一次的模型 */
+export const CONCEPT_BACKUP_MODELS = CHAT_FALLBACK_MODELS.filter(m => !CONCEPT_RACE_MODELS.includes(m));
+/** 构思 JSON 较长（细节多时 3000+ token，sol 还会算上推理），给足输出上限，免得被截断 */
+const CONCEPT_MAX_TOKENS = 12_000;
+/**
+ * 构思一次最多等多久，从请求到达算起（读图、拼茶几目录、撞名重试都在内）：
+ * 云端单次请求 300 秒上限，超了浏览器只报 Failed to fetch。
  */
 export const CONCEPT_BUDGET_MS = 240_000;
-export const CONCEPT_GEMINI_TIMEOUT_MS = 150_000;
 /** 剩余时间不够一次对话模型构思就不再试 */
 const CONCEPT_MIN_FALLBACK_MS = 20_000;
+/** 撞名重新构思至少要剩这么多时间，不够就接受撞名的那版 */
+const CONCEPT_COLLISION_RETRY_MIN_MS = 60_000;
 /** “是不是单椅”只是辅助判断，最多等 40 秒 */
 const SINGLE_SEAT_TIMEOUT_MS = 40_000;
 
-/** 兜底对话模型：模型链里刚试过的放后面，先试链里没有的（gpt-6-astra），不把时间花在刚失败的模型上 */
-export function conceptFallbackModels(): string[] {
-  const inChain = (m: string) => (TEXT_MODEL_CHAIN as readonly string[]).includes(m);
-  return [...CHAT_FALLBACK_MODELS.filter(m => !inChain(m)), ...CHAT_FALLBACK_MODELS.filter(inChain)];
+/** 同时跑几个任务，取第一个成功的结果并取消其余；全部失败时抛最后一个错误 */
+export async function raceFirstSuccess<T>(tasks: Array<(signal: AbortSignal) => Promise<T>>): Promise<T> {
+  const controllers = tasks.map(() => new AbortController());
+  try {
+    return await Promise.any(tasks.map((t, i) => t(controllers[i].signal)));
+  } catch (err: any) {
+    const errors: any[] = err instanceof AggregateError ? err.errors : [err];
+    throw errors[errors.length - 1] ?? err;
+  } finally {
+    controllers.forEach(c => c.abort(new Error('另一个模型已先给出结果')));
+  }
 }
 
 /** p 在 ms 内没结果就按超时失败（底层请求自己的超时 / 网络重试可能更长，这里统一兜住） */
@@ -784,8 +798,6 @@ export function dualDefaultHint(hint: string | undefined): string {
 
 export async function generatePosterConcept(input: PosterConceptInput, userId = 'system'): Promise<PosterConcept> {
   if (input.forceDual) input = { ...input, hint: dualDefaultHint(input.hint) };
-  const { ai, isValidKey } = await createServerGenAI(userId);
-  if (!ai || !isValidKey) throw new Error('POSTER_CONCEPT_UNAVAILABLE: 未配置可用的模型凭据');
 
   // 用户自己提了场景要求时不强加方向；否则按这款产品用过的方向轮换
   const used = (input.used || []).filter(u => u && typeof u.name === 'string' && u.name.trim());
@@ -807,7 +819,7 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
   const orderedImages = [input.productImage, input.referenceImage, ...(input.attachments || []), tableCatalog?.sheet].filter(
     (img): img is { data: string; mimeType: string } => Boolean(img?.data)
   );
-  const imageParts: any[] = orderedImages.map(img => ({ inlineData: { mimeType: img.mimeType || 'image/jpeg', data: img.data.replace(/^data:[^;]+;base64,/, '') } }));
+  const chatImages = orderedImages.map(img => ({ mimeType: img.mimeType || 'image/jpeg', data: img.data.replace(/^data:[^;]+;base64,/, '') }));
 
   // 和构思并行问一次“是不是单椅”，不额外等待；DNA 已说明是单椅或用户明确要抱枕时不用问
   const singleSeatCheck: Promise<boolean | null> =
@@ -815,62 +827,58 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
 
   let lastErr: any = null;
   let collided: PosterConcept | null = null;
+  // 整次构思（含撞名重试）共用一个时限：Cloud Run 单次请求 300 秒上限，超了浏览器只会看到 Failed to fetch
+  // （12-09 撞名重试又给了 4 分钟，请求 4 分 44 秒被断开，服务端还在接着调模型）
+  const deadline = (input.startedAt ?? Date.now()) + CONCEPT_BUDGET_MS;
+  const left = () => deadline - Date.now();
   // 撞名时把撞到的名字也列进“已做过”再试一次；仍撞名就接受，不让整个流程失败
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (collided && left() < CONCEPT_COLLISION_RETRY_MIN_MS) {
+      console.warn(`[PosterConcept] 剩余 ${Math.round(left() / 1000)} 秒，不够重新构思，沿用撞名的「${collided.name}」`);
+      break;
+    }
     const avoid = collided
       ? [...used, { name: collided.name, idea: collided.idea, sceneDirection: collided.sceneDirection, angle: collided.angle, sellingPoint: collided.sellingPoint, keyElements: collided.keyElements }]
       : used;
-    const parts = [...imageParts, { text: buildConceptPrompt({ ...input, used: avoid, sceneDirection: direction, sceneCandidates: candidates, angle, tableStyle, tableCandidates, tableCatalog }) }];
+    const prompt = buildConceptPrompt({ ...input, used: avoid, sceneDirection: direction, sceneCandidates: candidates, angle, tableStyle, tableCandidates, tableCatalog });
+    const ask = (model: string, signal?: AbortSignal) =>
+      withDeadline(
+        chatCompletionText({ prompt, images: chatImages, temperature: 1, userId, models: [model], timeoutMs: left(), maxTokens: CONCEPT_MAX_TOKENS, signal }),
+        left(),
+        model
+      ).then(r => {
+        const m = r.text.replace(/```json|```/g, '').match(/\{[\s\S]*\}/);
+        if (!m) throw new Error(`${r.model} 未返回 JSON`);
+        return { concept: sanitizeConcept(JSON.parse(m[0])), model: r.model };
+      }).catch(err => {
+        if (!signal?.aborted) console.warn(`[PosterConcept] ${model} 生成海报概念失败:`, err?.message || err);
+        throw err;
+      });
     let concept: PosterConcept | null = null;
-    const deadline = Date.now() + CONCEPT_BUDGET_MS;
-    const left = () => deadline - Date.now();
-    for (const model of CONCEPT_MODELS) {
+    const t0 = Date.now();
+    // astra 和 sol 同时构思，用先返回的那个；都失败再在剩余时间里试备用模型
+    try {
+      if (left() >= CONCEPT_MIN_FALLBACK_MS) {
+        const r = await raceFirstSuccess(CONCEPT_RACE_MODELS.map(m => (signal: AbortSignal) => ask(m, signal)));
+        concept = r.concept;
+        console.info(`[PosterConcept] ${r.model} 先给出构思（${Math.round((Date.now() - t0) / 1000)} 秒）`);
+      }
+    } catch (err: any) {
+      lastErr = err;
+    }
+    for (const model of concept ? [] : CONCEPT_BACKUP_MODELS) {
       if (left() < CONCEPT_MIN_FALLBACK_MS) break;
       try {
-        const wait = Math.min(CONCEPT_GEMINI_TIMEOUT_MS, left() - CONCEPT_MIN_FALLBACK_MS);
-        const response = await withDeadline(
-          ai.models.generateContent({
-            model,
-            contents: [{ role: 'user', parts }],
-            config: { temperature: 1, responseMimeType: 'application/json', abortSignal: AbortSignal.timeout(wait) }
-          }),
-          wait,
-          model
-        );
-        const text = String(response.text || '').replace(/```json|```/g, '');
-        const match = text.match(/\{[\s\S]*\}/);
-        if (!match) throw new Error('模型未返回 JSON');
-        concept = sanitizeConcept(JSON.parse(match[0]));
+        const r = await ask(model);
+        concept = r.concept;
+        console.info(`[PosterConcept] 并发构思都失败，已改用 ${r.model}`);
         break;
       } catch (err: any) {
         lastErr = err;
-        console.warn(`[PosterConcept] ${model} 生成海报概念失败:`, err?.message || err);
-        // 通道不可用 / 网络不通时不再逐个等超时，直接走对话模型兜底
-        if (/model_not_found|no available channel|unknown provider|fetch failed|没有响应|aborted/i.test(String(err?.message || err))) break;
       }
-    }
-    // gemini 原生通道不可用时，在剩下的时间里依次改走 chat/completions 的对话模型
-    const fallbackPrompt = concept ? '' : buildConceptPrompt({ ...input, used: avoid, sceneDirection: direction, sceneCandidates: candidates, angle, tableStyle, tableCandidates, tableCatalog });
-    const fallbackImages = orderedImages.map(img => ({ mimeType: img.mimeType || 'image/jpeg', data: img.data.replace(/^data:[^;]+;base64,/, '') }));
-    for (const model of concept ? [] : conceptFallbackModels()) {
-      if (left() < CONCEPT_MIN_FALLBACK_MS) break;
-      try {
-        const fb = await withDeadline(
-          chatCompletionText({ prompt: fallbackPrompt, images: fallbackImages, temperature: 1, userId, models: [model], timeoutMs: left() }),
-          left(),
-          model
-        );
-        const m = fb.text.replace(/```json|```/g, '').match(/\{[\s\S]*\}/);
-        if (!m) throw new Error('模型未返回 JSON');
-        concept = sanitizeConcept(JSON.parse(m[0]));
-        console.info(`[PosterConcept] gemini 通道不可用，已改用 ${fb.model} 生成概念`);
-      } catch (fbErr: any) {
-        lastErr = fbErr;
-        console.warn(`[PosterConcept] 兜底 ${model} 生成海报概念失败:`, fbErr?.message || fbErr);
-      }
-      if (concept) break;
     }
     if (!concept) {
+      if (collided) break;
       if (left() < CONCEPT_MIN_FALLBACK_MS) {
         throw new Error(`POSTER_CONCEPT_FAILED: 模型网关 ${Math.round(CONCEPT_BUDGET_MS / 60000)} 分钟内没有给出构思（网络或网关临时中断，最后一次错误：${lastErr?.message || '超时'}），没有出图、没有扣点，稍后重试即可`);
       }
@@ -891,7 +899,7 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
       if (concept.person) concept.person = stripEffectMentions(concept.person);
     }
     // 单椅默认不放抱枕（用户明确要抱枕除外），场景 / 道具描述里写到的抱枕也去掉
-    const seatVerdict = await singleSeatCheck;
+    const seatVerdict = await withDeadline(singleSeatCheck, Math.max(0, Math.min(SINGLE_SEAT_TIMEOUT_MS, left())), '单椅判断').catch(() => null);
     const modelSaysSingle = Boolean(concept.singleSeat);
     // 用户点了“单椅功能海报”就按单椅处理
     concept.singleSeat = Boolean(input.forceDual) || modelSaysSingle || isSingleSeatDna(input.dna) || seatVerdict === true;

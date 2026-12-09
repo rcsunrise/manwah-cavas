@@ -40,6 +40,7 @@ describe('失败任务卡：提示并允许重试', () => {
   it('识别临时性错误', () => {
     expect(isTransientTaskError('fetch failed (UND_ERR_SOCKET)')).toBe(true);
     expect(isTransientTaskError('远程图片下载失败（HTTP 502）')).toBe(true);
+    expect(isTransientTaskError('Failed to fetch')).toBe(true);
     expect(isTransientTaskError('提示词不合规')).toBe(false);
   });
 });

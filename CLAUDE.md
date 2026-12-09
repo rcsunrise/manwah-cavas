@@ -8,7 +8,8 @@
 - Windows 下 Python 读写中文：脚本写成文件，用 `python -X utf8` 运行。
 
 ## 模板 A 海报（server/services/posterTemplate/，路由 /api/poster-templates）
-流程：概念（posterConcept.ts，文本模型；代码写 gemini-3.6-flash，经 textModelChain 改写，网关没开通 gemini-3-flash-preview，实际是 gpt-6.1-sol → gpt-6-sol 各 75 秒，再兜底 gpt-6-astra；整次构思限时 4 分钟）→ 主场景（/template-a/hero，网关生图 gpt-image-2.6-flare-c，**每张 5000 点 = ￥0.5**）→ 细节定位与裁切（detailCrop.ts，视觉模型 box_2d）→ 真实字体排版（templateA.ts + posterFonts.ts，sharp/Pango，Noto Serif/Sans SC）。
+流程：概念（posterConcept.ts，走 chat/completions：gpt-6-astra 和 gpt-6.1-sol 同时发，先返回可用 JSON 的赢、另一个取消，都失败再试 gpt-6-sol；整次构思限时 4 分钟，从请求到达算起，撞名重试共用这 4 分钟——云端单次请求 300 秒上限，超了浏览器只报 Failed to fetch，12-09 曾因撞名重试重新计时 4 分 44 秒被断）。textModelChain 已删掉网关没开通的 gemini-3-flash-preview，链为 gpt-6.1-sol → gpt-6-sol（智能体的“Gemini 3.6 Flash”选项 upstreamModel 仍指向它，没动）→ 主场景（/template-a/hero，网关生图 gpt-image-2.6-flare-c，**每张 5000 点 = ￥0.5**）→ 细节定位与裁切（detailCrop.ts，视觉模型 box_2d）→ 真实字体排版（templateA.ts + posterFonts.ts，sharp/Pango，Noto Serif/Sans SC）。
+- 后台任务：海报路由（/api/poster-templates/*，模板 A/B/C/D 全部）请求带 `X-Poster-Job: 1` 时立刻回 202 + jobId，原处理函数在后台跑，结果存进内存（posterJobs.ts，保留 30 分钟，15 分钟没结果判失败）；前端 src/utils/posterJob.ts 的 postPosterJson 用 GET /jobs/:id?wait=25 长轮询（一直有请求在处理，云端按请求给 CPU 也不会停住），断网自动重连。处理函数只能用 res.status().json() 回结果。任务只在单个进程内存里：服务重启或云端多实例时轮询会 404（前端提示重试）；整套流程仍在浏览器里串，刷新页面会丢掉进行中的这张。
 - 画布 2048×1536，主场景占 76.5%，底部三栏细节；标题按 productBox 避让，背景杂时加衬底。
 - 细节标题（左图右文的 3/4 格）一排用同一字号：fitDetailTitleSize 取每格一行放得下的字号的最小值（3 格 40→32，4 格 32→24），最小字号仍放不下才换行；4 格以上提示词要 4–5 字标题（detailTitleRule）。
 - 茶几：产品节点“搭配茶几”选贵族/绅士/美居时，构思把该系列茶几拼成编号目录图让模型按沙发款式挑（coffeeTableCatalog.ts，concept.tableStyle = `ct-商品编码`），出图把茶几图作为 secondary_product 传入；选“随机”走 coffeeTables.ts 文字款式库。摆放统一用 coffeeTables.ts 的 TABLE_PLACEMENT（正前方、对没打开的座位居中、不超出沙发两端；单椅用 SINGLE_SEAT_TABLE_PLACEMENT 放侧前方）；构思不写茶几位置（CONCEPT_TABLE_PLACEMENT），出图前 stripTableOffset 去掉场景里“偏左/错开/避开/不遮扶手”这类分句——以前模型会把茶几挪到沙发外侧。素材在 assets/coffee-tables，从 08_纯茶几素材 用 `python -X utf8 scripts/import_coffee_tables.py` 重新导入。

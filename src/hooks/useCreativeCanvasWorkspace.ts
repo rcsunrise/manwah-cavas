@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { postPosterJson } from '../utils/posterJob';
 import { Node, Edge, useNodesState, useEdgesState } from '@xyflow/react';
 import { CreativeProject, ProductVisualDNA, AgentRun, ImageAttachment } from '../types';
 import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, ProductPosterCopy } from '../types/creativeCanvas';
@@ -3582,17 +3583,8 @@ export function useCreativeCanvasWorkspace(
     });
     const { canvasId } = normalizeCanvasIds(activeProjectRef.current?.id || workspaceIdParam);
 
-    const postJson = async (url: string, body: any) => {
-      const headers = await getAuthHeaders();
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.error?.message || `请求失败 (${res.status})`);
-      return json;
-    };
+    // 走后台任务 + 长轮询：慢的构思 / 出图不再被云端 300 秒单次请求上限断开
+    const postJson = async (url: string, body: any) => postPosterJson(url, body, (await getAuthHeaders()) as Record<string, string>);
     const storeImage = (dataUrl: string) => persistGeneratedImage(dataUrl, '4/3 产品海报');
 
     try {
@@ -3844,13 +3836,7 @@ export function useCreativeCanvasWorkspace(
         detail: '1/3 构思皮革色、抱枕图案与氛围照…'
       }
     });
-    const postJson = async (url: string, body: any) => {
-      const headers = await getAuthHeaders();
-      const res = await fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.error?.message || `请求失败 (${res.status})`);
-      return json;
-    };
+    const postJson = async (url: string, body: any) => postPosterJson(url, body, (await getAuthHeaders()) as Record<string, string>);
     const storeImage = (dataUrl: string) => persistGeneratedImage(dataUrl, '氛围海报');
     const model = selectedModel || undefined;
     const resolution = selectedResolution || '2K';
@@ -4020,13 +4006,7 @@ export function useCreativeCanvasWorkspace(
     const taskId = addAgentMessage('', {
       taskCard: { title: '修改氛围海报', status: 'running', detail: regenCount ? `重出 ${regenCount} 张图（每张扣点），其余沿用已有素材…` : '沿用已有素材重新排版…' }
     });
-    const postJson = async (url: string, body: any) => {
-      const headers = await getAuthHeaders();
-      const res = await fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.error?.message || `请求失败 (${res.status})`);
-      return json;
-    };
+    const postJson = async (url: string, body: any) => postPosterJson(url, body, (await getAuthHeaders()) as Record<string, string>);
     const storeImage = (dataUrl: string) => persistGeneratedImage(dataUrl, '氛围海报');
     const retryOnce = <T,>(fn: () => Promise<T>) => fn().catch(() => fn());
     const model = selectedModel || undefined;
@@ -4254,13 +4234,7 @@ export function useCreativeCanvasWorkspace(
   // ───────── 面料色卡海报（模板 C）：本地面料素材 → 主色 + 自动配色 → 三种版式排版 ─────────
   // 不出图、不扣点（除非用户要 AI 氛围图）；所有图片/文字排版在服务端 compose 完成，
   // 版式、名称、说明、型号、底色都能在对话里改，改动只重新排版，几秒完成。
-  const textilePostJson = async (url: string, body: any) => {
-    const headers = await getAuthHeaders();
-    const res = await fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.success) throw new Error(json?.error?.message || `请求失败 (${res.status})`);
-    return json;
-  };
+  const textilePostJson = async (url: string, body: any) => postPosterJson(url, body, (await getAuthHeaders()) as Record<string, string>);
 
   const textileNodePosition = (): { x: number; y: number } => {
     const list = nodesRef.current || nodes;

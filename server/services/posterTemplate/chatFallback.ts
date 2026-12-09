@@ -17,6 +17,10 @@ export async function chatCompletionText(params: {
   userId?: string;
   models?: string[];
   timeoutMs?: number;
+  /** 输出上限，默认 4096 */
+  maxTokens?: number;
+  /** 调用方取消（如并发构思时另一个模型已先返回） */
+  signal?: AbortSignal;
 }): Promise<{ text: string; model: string }> {
   const config = await resolveApiConfig(params.userId || 'system');
   if (!config.apiKey) throw new Error('未配置模型 API 凭证');
@@ -33,15 +37,17 @@ export async function chatCompletionText(params: {
         fetch(`${base}/v1/chat/completions`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, temperature: params.temperature ?? 0.7, max_tokens: 4096, messages: [{ role: 'user', content }] }),
-          signal: AbortSignal.timeout(params.timeoutMs ?? 120_000)
+          body: JSON.stringify({ model, temperature: params.temperature ?? 0.7, max_tokens: params.maxTokens ?? 4096, messages: [{ role: 'user', content }] }),
+          signal: params.signal
+            ? AbortSignal.any([params.signal, AbortSignal.timeout(params.timeoutMs ?? 120_000)])
+            : AbortSignal.timeout(params.timeoutMs ?? 120_000)
         });
       // 网络断连先用新连接重试同一个模型一次
       let res: Response;
       try {
         res = await send();
       } catch (netErr: any) {
-        if (!isTransientNetworkError(netErr)) throw netErr;
+        if (!isTransientNetworkError(netErr) || params.signal?.aborted) throw netErr;
         console.warn(`[PosterChatFallback] ${model} 网络断连，重试一次:`, netErr?.message || netErr);
         await transientBackoff(0);
         res = await send();
@@ -53,6 +59,7 @@ export async function chatCompletionText(params: {
       return { text, model };
     } catch (err: any) {
       lastErr = err;
+      if (params.signal?.aborted) throw err;
       console.warn(`[PosterChatFallback] ${model} 失败:`, err?.message || err);
     }
   }
