@@ -2094,6 +2094,24 @@ You MUST adjust the proportions. The side view width MUST be exactly ${Math.roun
                          <div className="text-[10px] font-bold">Banana</div>
                          <div className="text-[8px] opacity-70">v2.1 极速</div>
                        </button>
+                       <button
+                         onClick={() => setModel('gemini-nano-banana-3')}
+                         className={`p-2 rounded-xl text-center border transition-all ${model === 'gemini-nano-banana-3' ? 'bg-brand-charcoal text-white border-brand-charcoal shadow-lg' : 'bg-white border-stone-200 hover:border-brand-taupe'}`}
+                         title="Nano Banana 3：生图与图片编辑，透明背景、对象分割、蒙版局部编辑（按 token 计费）"
+                       >
+                         <div className="text-lg mb-1">🍌</div>
+                         <div className="text-[10px] font-bold">Banana 3</div>
+                         <div className="text-[8px] opacity-70">v3 生图编辑</div>
+                       </button>
+                       <button
+                         onClick={() => setModel('gemini-nano-banana-3-c')}
+                         className={`p-2 rounded-xl text-center border transition-all ${model === 'gemini-nano-banana-3-c' ? 'bg-brand-charcoal text-white border-brand-charcoal shadow-lg' : 'bg-white border-stone-200 hover:border-brand-taupe'}`}
+                         title="Nano Banana 3-c：Nano Banana 3 的按次计费渠道"
+                       >
+                         <div className="text-lg mb-1">🍌</div>
+                         <div className="text-[10px] font-bold">Banana 3-c</div>
+                         <div className="text-[8px] opacity-70">v3 按次特价</div>
+                       </button>
                        <button 
                          onClick={() => setModel('gemini-3.1-flash-image')}
                          className={`p-2 rounded-xl text-center border transition-all ${(model === 'gemini-3.1-flash-image' || model === 'gemini-3.1-flash-image-preview') ? 'bg-brand-gold text-white border-brand-gold shadow-lg shadow-brand-gold/20' : 'bg-[#F9F5EF] border-[#B28C5A]/30 text-[#B28C5A] hover:border-[#B28C5A]'}`}

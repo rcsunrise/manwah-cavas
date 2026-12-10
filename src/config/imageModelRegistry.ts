@@ -70,6 +70,38 @@ export const SPACE_IMAGE_MODELS: readonly ClientImageModelItem[] = [
     description: '极速响应、轻量计算与多图融合，适合大平层空间机位初稿快速探索'
   },
   {
+    id: 'gemini-nano-banana-3',
+    name: 'Nano Banana 3 (生图与编辑 · 最高 8K)',
+    badge: 'Banana 3',
+    provider: 'gemini',
+    tier: 'flagship',
+    capabilities: {
+      supportsImage: true,
+      supportsEdit: true,
+      supportsMultiReference: true,
+      supportsSeed: true,
+      supports4K: true,
+      maxReferences: 16
+    },
+    description: 'Gemini 生图与图片编辑：文字/图片输入，透明背景、对象分割、蒙版局部编辑，按 token 计费'
+  },
+  {
+    id: 'gemini-nano-banana-3-c',
+    name: 'Nano Banana 3-c (按次特价)',
+    badge: 'Banana 3-c',
+    provider: 'gemini',
+    tier: 'standard',
+    capabilities: {
+      supportsImage: true,
+      supportsEdit: true,
+      supportsMultiReference: true,
+      supportsSeed: true,
+      supports4K: true,
+      maxReferences: 16
+    },
+    description: 'Nano Banana 3 的按次计费渠道：生图、图片编辑、透明背景，各分辨率同价'
+  },
+  {
     id: 'gpt-image-2',
     name: 'GPT 图像生成 (gpt-image-2)',
     badge: '官方推荐',
@@ -246,6 +278,8 @@ const GENERATION_MODEL_LABELS: Array<[RegExp, string]> = [
   [/gemini-3-pro-image/, 'Gemini 3 Pro'],
   [/gemini-3\.1-flash-image/, 'Gemini 3.1 Flash'],
   [/nano-banana-2\.1/, 'Nano Banana 2.1'],
+  [/nano-banana-3-c/, 'Nano Banana 3-c'],
+  [/nano-banana-3/, 'Nano Banana 3'],
   [/gemini-2\.5-flash-image/, 'Gemini 2.5 Flash'],
   [/gpt-image-2\.6-flare/, 'GPT 2.6 Flare'],
   [/gpt-image-2\.6-sunburst/, 'GPT 2.6 Sunburst'],

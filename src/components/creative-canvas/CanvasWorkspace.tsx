@@ -615,6 +615,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
                 >
                   <optgroup label="Google Gemini 家族 (默认推荐)">
                     <option value="gemini-nano-banana-2.1-preview">Nano Banana 2.1 (系统默认 · 极速融合)</option>
+                    <option value="gemini-nano-banana-3">Nano Banana 3 (生图与编辑 · 最高 8K)</option>
+                    <option value="gemini-nano-banana-3-c">Nano Banana 3-c (按次特价)</option>
                     <option value="google/gemini-3.1-flash-image">Gemini 3.1 Flash</option>
                     <option value="google/gemini-3-pro-image-preview">Gemini 3.0 Pro</option>
                   </optgroup>

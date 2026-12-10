@@ -651,6 +651,10 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
                   ? 'Gemini 3 Pro (旗舰)'
                   : cfg.model.includes('gemini-3.1')
                   ? 'Gemini 3.1 Flash (高精)'
+                  : cfg.model.includes('nano-banana-3-c')
+                  ? 'Nano Banana 3-c (按次)'
+                  : cfg.model.includes('nano-banana-3')
+                  ? 'Nano Banana 3'
                   : cfg.model.includes('banana')
                   ? 'Nano Banana 2.1 (极速)'
                   : cfg.model.includes('gpt')
@@ -729,6 +733,8 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
                   <option value="gemini-3-pro-image-preview">Gemini 3 Pro Image (商业旗舰 · 3D空间透视与光影融合)</option>
                   <option value="gemini-3.1-flash-image-preview">Gemini 3.1 Flash Image (高精主力 · 快速响应)</option>
                   <option value="gemini-nano-banana-2.1-preview">Nano Banana 2.1 (极速草图 · 轻量多图融合)</option>
+                  <option value="gemini-nano-banana-3">Nano Banana 3 (生图与编辑 · 最高 8K)</option>
+                  <option value="gemini-nano-banana-3-c">Nano Banana 3-c (按次特价)</option>
                   <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image (超低延迟)</option>
                 </optgroup>
                 <optgroup label="OpenAI GPT Image 家族" className={isLight ? 'bg-white text-stone-800' : 'bg-[#161822] text-neutral-200'}>

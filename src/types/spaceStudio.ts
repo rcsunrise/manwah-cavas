@@ -468,6 +468,8 @@ export type ComputeModelTier =
   | 'gemini-3.1-flash-image'
   | 'google/gemini-3-pro-image'
   | 'gemini-nano-banana-2.1-preview'
+  | 'gemini-nano-banana-3'
+  | 'gemini-nano-banana-3-c'
   | 'openai/gpt-image-2'
   | 'openai/gpt-image-2-c'
   | 'openai/gpt-image-2-all'

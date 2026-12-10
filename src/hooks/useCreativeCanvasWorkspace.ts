@@ -2730,6 +2730,8 @@ export function useCreativeCanvasWorkspace(
       if (m.includes('2.6-sunburst') || m.includes('2.6_sunburst')) return 'GPT 2.6 Sunburst (旗舰构图·标注引导编辑)';
       if (m.includes('flare')) return 'GPT 2.5 Flare (高保真原画·局部Mask重绘)';
       if (m.includes('sunburst')) return 'GPT 2.5 Sunburst (旗舰高光·质感重绘)';
+      if (m.includes('nano-banana-3-c')) return 'Nano Banana 3-c (按次特价)';
+      if (m.includes('nano-banana-3')) return 'Nano Banana 3 (生图与编辑)';
       if (m.includes('banana')) return 'Nano Banana 2.1 (极速响应·轻量多图融合)';
       if (m.includes('gpt-image-2-c')) return 'GPT 2-c (高一致性母版)';
       if (m.includes('gpt-image-2-all')) return 'GPT 2-all (全能写实增强)';

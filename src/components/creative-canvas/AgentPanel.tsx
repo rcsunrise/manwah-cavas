@@ -244,6 +244,24 @@ export const EngineConfigSelector: React.FC<EngineConfigSelectorProps> = ({
       activeColor: 'bg-[#B28C5A] text-white border-[#B28C5A] shadow-md ring-2 ring-[#B28C5A]/30'
     },
     {
+      id: 'gemini-nano-banana-3',
+      icon: '🍌',
+      title: 'Nano Banana 3',
+      subtitle: '生图与编辑 · 透明背景 · 最高 8K',
+      badge: 'Banana 3',
+      badgeColor: 'bg-yellow-100 text-yellow-800 border-yellow-300',
+      activeColor: 'bg-[#B28C5A] text-white border-[#B28C5A] shadow-md ring-2 ring-[#B28C5A]/30'
+    },
+    {
+      id: 'gemini-nano-banana-3-c',
+      icon: '🍌',
+      title: 'Nano Banana 3-c',
+      subtitle: '按次特价 · 生图与编辑',
+      badge: '按次',
+      badgeColor: 'bg-lime-100 text-lime-800 border-lime-300',
+      activeColor: 'bg-[#B28C5A] text-white border-[#B28C5A] shadow-md ring-2 ring-[#B28C5A]/30'
+    },
+    {
       id: 'gemini-3.1-flash-image',
       icon: '⚡',
       title: 'Gemini 3.1 Flash',

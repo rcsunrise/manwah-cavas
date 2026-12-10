@@ -31,6 +31,24 @@ describe('新增 2 款系列模型注册与协议解析校验', () => {
     });
   });
 
+  describe('1b. Nano Banana 3 / 3-c', () => {
+    it('后端走 gemini 原生协议，别名可解析', () => {
+      for (const id of ['gemini-nano-banana-3', 'gemini-nano-banana-3-c']) {
+        expect(resolveImageModel(id, 'text_to_image').transport).toBe('gemini_native');
+        expect(resolveImageModel(id, 'image_edit').id).toBe(id);
+        expect(resolveImageModel(`google/${id}`, 'image_edit').id).toBe(id);
+      }
+      expect(resolveImageModel('nano-banana-3-c', 'image_edit').id).toBe('gemini-nano-banana-3-c');
+      expect(resolveImageModel('nano-banana-3', 'image_edit').id).toBe('gemini-nano-banana-3');
+    });
+
+    it('前端注册表能按 id 找到两款模型', () => {
+      expect(getModelById('gemini-nano-banana-3').name).toContain('Nano Banana 3');
+      expect(getModelById('gemini-nano-banana-3-c').name).toContain('Nano Banana 3-c');
+      expect(getModelById('google/gemini-nano-banana-3-c').id).toBe('gemini-nano-banana-3-c');
+    });
+  });
+
   describe('2. OpenAI GPT 家族：GPT 2.5 Flare & GPT 2.5 Sunburst', () => {
     it('后端 modelRegistry 支持 gpt-image-2.5-flare-c 及其别名解析', () => {
       const flareDef = resolveImageModel('gpt-image-2.5-flare-c', 'text_to_image');

@@ -79,6 +79,22 @@ export const IMAGE_MODEL_REGISTRY: readonly ImageModelDefinition[] = [
     capabilities: geminiCapabilities
   },
   {
+    // Nano Banana 3：网关按 token 动态计费（优质官转 gemini 分组）
+    id: 'gemini-nano-banana-3',
+    aliases: ['google/gemini-nano-banana-3', 'nano-banana-3'],
+    transport: 'gemini_native',
+    supportedProviders: ['tiantoken', 'routerhub', 'vectorengine'],
+    capabilities: geminiCapabilities
+  },
+  {
+    // Nano Banana 3-c：网关按次计费（特价 banana 分组）
+    id: 'gemini-nano-banana-3-c',
+    aliases: ['google/gemini-nano-banana-3-c', 'nano-banana-3-c'],
+    transport: 'gemini_native',
+    supportedProviders: ['tiantoken', 'routerhub', 'vectorengine'],
+    capabilities: geminiCapabilities
+  },
+  {
     id: 'gpt-image-2.6-flare-c',
     aliases: ['openai/gpt-image-2.6-flare-c', 'gpt-2.6-flare', 'gpt-image-2.6-flare'],
     // 网关的 2.6 只开放 /v1/images/edits 与 /v1/images/generations，chat/completions 会返回

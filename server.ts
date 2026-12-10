@@ -136,7 +136,10 @@ function getImagePoints(model: string, resolution: string): number {
   // 豆包 Seedream 5.5：0.79W
   if (modelKey.includes('seedream')) return 7900;
 
-  // Nano Banana 2.1：0.5W，4K 1.0W
+  // Nano Banana 3-c：网关按次计费，各分辨率同价 0.5W
+  if (modelKey.includes('nano-banana-3-c')) return 5000;
+
+  // Nano Banana 2.1 / 3：0.5W，4K 1.0W
   if (modelKey.includes('nano-banana') || modelKey.includes('nano banana')) {
     return res === '4K' ? 10000 : 5000;
   }

@@ -928,6 +928,8 @@ export const ImageInpaintModal: React.FC<ImageInpaintModalProps> = ({
               >
                 <optgroup label="Google Gemini 视觉多模态模型 (默认推荐)">
                   <option value="gemini-nano-banana-2.1-preview">Nano Banana 2.1 (系统默认 · 极速响应 · 轻量多图融合)</option>
+                  <option value="gemini-nano-banana-3">Nano Banana 3 (蒙版局部编辑 · 最高 8K)</option>
+                  <option value="gemini-nano-banana-3-c">Nano Banana 3-c (按次特价)</option>
                   <option value="gemini-3.1-flash-image">Gemini 3.1 Flash Image (极速高精 · 多模态)</option>
                   <option value="google/gemini-3-pro-image-preview">Gemini 3 Pro Image (复杂光影旗舰)</option>
                 </optgroup>
