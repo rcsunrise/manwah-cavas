@@ -14,7 +14,12 @@ export type SceneFamily =
   | 'snow'
   | 'forest'
   | 'flower'
-  | 'surreal';
+  | 'surreal'
+  | 'garden'
+  | 'grand_interior'
+  | 'coastal'
+  | 'rural'
+  | 'tropical';
 
 export interface SceneDirection {
   id: string;
@@ -208,6 +213,119 @@ export const SCENE_DIRECTIONS: SceneDirection[] = [
     label: '悬浮岛屿',
     family: 'surreal',
     brief: '漂浮在云海中的巨大岩石岛屿：岛上有草地与瀑布垂落进云层，沙发在其中一座岛的平台上，远处还有更多悬浮岛，奇幻但光影真实。'
+  },
+  // ── 园林庭院（12-10 加：以前全是“户外石台 + 远景”，同一款连出几张像一个地方） ──
+  {
+    id: 'jiangnan_garden',
+    label: '江南园林',
+    family: 'garden',
+    brief: '江南私家园林的临水敞轩：白墙黛瓦、月洞门、太湖石与曲桥，荷塘里锦鲤与倒影，沙发放在木地板敞轩里朝向池塘，上午柔和天光，雅致东方。'
+  },
+  {
+    id: 'zen_dry_garden',
+    label: '枯山水庭院',
+    family: 'garden',
+    brief: '日式枯山水庭院边的深檐木回廊：白砂耙出同心波纹、苔藓与置石、一棵红枫，回廊外远处是层叠山林，干净克制，适合简洁线条的产品。'
+  },
+  {
+    id: 'riad_courtyard',
+    label: '摩洛哥庭院',
+    family: 'garden',
+    brief: '摩洛哥 Riad 中庭：彩色几何瓷砖地面、连续尖拱回廊、中央方形水池与橘子树，头顶是一方湛蓝天空，阳光把拱形影子投在墙上，暖橙与孔雀蓝。'
+  },
+  {
+    id: 'english_garden',
+    label: '英式花园草坪',
+    family: 'garden',
+    brief: '英式庄园花园：修剪整齐的大草坪、玫瑰花拱门与花境，远处是石砌庄园和高大的橡树，沙发放在草坪上的浅色地毯上，午后明亮天光，优雅闲适。'
+  },
+  // ── 挑高大空间（必须透出天空或户外，不是普通客厅） ──
+  {
+    id: 'glass_conservatory',
+    label: '玻璃温室花房',
+    family: 'grand_interior',
+    brief: '维多利亚式铸铁玻璃温室：拱形玻璃穹顶透下大片阳光，高大的棕榈、蕨类与垂吊植物环绕，马赛克地砖，空气里有微微的水汽光晕，绿意盎然。'
+  },
+  {
+    id: 'library_atrium',
+    label: '书墙中庭',
+    family: 'grand_interior',
+    brief: '多层环形书墙围合的挑高中庭：木质书架层层向上，顶部玻璃穹顶洒下天光，尽头整面落地窗外是庭院与树林，暖木色与米白，安静有书卷气。'
+  },
+  {
+    id: 'hotel_atrium',
+    label: '度假酒店中庭',
+    family: 'grand_interior',
+    brief: '热带度假酒店的开放式大堂：二十米高的木结构坡屋顶、四面敞开，外面是无边泳池和海面，石材地面与藤编灯，海风与明亮天光，度假松弛感。'
+  },
+  {
+    id: 'modernist_villa',
+    label: '现代主义别墅',
+    family: 'architecture',
+    brief: '中世纪现代主义别墅：低矮的白色平屋顶悬挑、整面推拉玻璃全部打开，室内外地面连成一片，外面是蓝色泳池、仙人掌与远处的荒漠山，加州正午阳光。'
+  },
+  // ── 海岸小镇 ──
+  {
+    id: 'aegean_island',
+    label: '爱琴海白房子',
+    family: 'coastal',
+    brief: '希腊海岛悬崖上的白色露台：层叠的白房子与蓝色圆顶教堂，下方是深蓝的爱琴海，白墙、蓝门与九重葛花，强烈的地中海阳光，蓝白分明。'
+  },
+  {
+    id: 'riviera_harbor',
+    label: '地中海港湾',
+    family: 'coastal',
+    brief: '地中海彩色小镇港湾的临水露台：山坡上层叠的粉黄橙色房屋，港湾里停着小帆船，石板地面与条纹遮阳伞，午后暖光，热闹又惬意。'
+  },
+  {
+    id: 'black_sand_coast',
+    label: '玄武岩海岸',
+    family: 'coastal',
+    brief: '冰岛式黑沙滩海岸：巨大的六角玄武岩柱峭壁、白色浪花拍打黑沙，远处海蚀柱立在海中，阴天透亮的柔光，黑白灰的高级冷调，适合浅色产品形成强对比。'
+  },
+  // ── 田园 ──
+  {
+    id: 'tuscany_hills',
+    label: '托斯卡纳丘陵',
+    family: 'rural',
+    brief: '托斯卡纳起伏的丘陵：一排排柏树沿小路蜿蜒、金色麦田与绿色草坡交错，山顶有石砌农庄，午后低角度暖阳拉出长影，温暖丰饶。'
+  },
+  {
+    id: 'vineyard_terrace',
+    label: '葡萄园酒庄',
+    family: 'rural',
+    brief: '酒庄露台俯瞰葡萄园：整齐的葡萄藤一垄垄铺满山坡，远处是石头酒庄与橡木桶，秋天金黄与酒红的叶色，傍晚前的暖光，醇厚、有质感。'
+  },
+  {
+    id: 'sunflower_field',
+    label: '向日葵花田',
+    family: 'flower',
+    brief: '一望无际的向日葵花田：金黄花盘朝着阳光一直铺到地平线，蓝天大朵积云，沙发放在田间的木平台上，正午明亮通透，热烈、有活力。'
+  },
+  {
+    id: 'tulip_windmill',
+    label: '郁金香风车',
+    family: 'flower',
+    brief: '荷兰郁金香花田：红黄粉白一条条色带延伸向远方，远处是传统风车与运河，春日清透的蓝天和柔和侧光，色彩明快。'
+  },
+  // ── 热带 ──
+  {
+    id: 'tropical_lagoon',
+    label: '热带泻湖',
+    family: 'tropical',
+    brief: '马尔代夫式热带泻湖：沙发放在水上木栈道尽头的平台上，四周是透明的碧绿浅海与白沙，椰子树斜伸向海面，正午高亮的阳光与水面波光。'
+  },
+  {
+    id: 'rainforest_canopy',
+    label: '雨林树屋平台',
+    family: 'tropical',
+    brief: '热带雨林里的高架木平台：巨大的树木、藤蔓与芭蕉叶环绕，远处山谷里雾气升腾、细瀑垂落，光束穿过树冠，浓郁的绿与湿润的光感。'
+  },
+  {
+    id: 'karst_river',
+    label: '喀斯特山水',
+    family: 'mountain',
+    brief: '桂林式喀斯特山水：一座座青色石峰立在蜿蜒的江面两岸，江上有竹筏，岸边凤尾竹，晨雾在峰间流动，水墨般的东方山水，清新透亮。'
   }
 ];
 
@@ -268,15 +386,191 @@ export function pickSceneCandidates(usedIds: string[], n = 3, random: () => numb
       families.add(d.family);
     }
   };
+  // 12-10 用户：库再大也不要重复出现。整个库没轮完之前，用过的方向一律不再给；只在类别上逐步放宽
   // 1) 没用过的方向 + 最近没用过的类别 + 不是用滥的方向
   tryAdd(d => !used.has(d.id) && !recentFamilies.has(d.family) && !COMMON_DIRECTIONS.has(d.id));
-  // 2) 放宽：最近没用过的类别
-  tryAdd(d => !recentFamilies.has(d.family) && !COMMON_DIRECTIONS.has(d.id));
-  // 3) 再放宽：没用过的方向
+  // 2) 放宽类别：仍然只要没用过的
+  tryAdd(d => !used.has(d.id) && !COMMON_DIRECTIONS.has(d.id));
   tryAdd(d => !used.has(d.id));
+  // 3) 整个库都用过了：从最早用过的一半里挑，最近用过的一半不给
+  const recentHalf = new Set(usedIds.slice(-Math.ceil(ROTATION.length / 2)));
+  tryAdd(d => !recentHalf.has(d.id));
   // 4) 兜底
   tryAdd(() => true);
   return out;
+}
+
+/**
+ * 每个用户最近用过的场景方向（跨画布、跨产品）。前端只把“这张产品图在本画布出过的海报”传上来：
+ * 换个画布、换个产品就从零开始，模型又挑回竹林、薰衣草、湖景这几个最顺手的（12-10 反馈场景重复）。
+ * 只存在单进程内存里，重启清空——这里只是让候选更分散，丢了也不影响出图。
+ */
+/** 记满整个轮换库：库没轮完之前，同一位用户不会再见到用过的方向 */
+const RECENT_KEEP = 64;
+const RESERVE_MS = 6 * 60 * 1000;
+const recentByUser = new Map<string, string[]>();
+/** 构思进行中已经发给模型的候选：同一批并发出的几张互相避开（以前同批不同产品会撞同一方向） */
+const reservedByUser = new Map<string, Array<{ ids: string[]; until: number }>>();
+
+export function recentSceneDirections(userId: string): string[] {
+  const now = Date.now();
+  const reserved = (reservedByUser.get(userId) || []).filter(r => r.until > now);
+  reservedByUser.set(userId, reserved);
+  return [...(recentByUser.get(userId) || []), ...reserved.flatMap(r => r.ids)];
+}
+
+/** 把这次发给模型的候选先占住，构思结束后调用返回的函数释放并记下最终选中的方向 */
+export function reserveSceneCandidates(userId: string, ids: string[]): (chosen?: string) => void {
+  const entry = { ids, until: Date.now() + RESERVE_MS };
+  reservedByUser.set(userId, [...(reservedByUser.get(userId) || []), entry]);
+  return chosen => {
+    reservedByUser.set(userId, (reservedByUser.get(userId) || []).filter(r => r !== entry));
+    if (chosen) rememberSceneDirection(userId, chosen);
+  };
+}
+
+export function rememberSceneDirection(userId: string, id: string): void {
+  const list = (recentByUser.get(userId) || []).filter(x => x !== id);
+  list.push(id);
+  recentByUser.set(userId, list.slice(-RECENT_KEEP));
+}
+
+/** 测试用：清空近期记录 */
+export function resetSceneMemory(): void {
+  recentByUser.clear();
+  reservedByUser.clear();
+  recentPicksByKey.clear();
+  recentNamesByUser.clear();
+}
+
+/**
+ * 时刻与天气：方向一样时光线也是同一套（午后暖光），画面更显重复。每次轮换一个，都是明亮的白天。
+ */
+export const SCENE_TIMES: Array<{ id: string; brief: string }> = [
+  { id: 'dawn_mist', brief: '清晨：低角度柔和的日出光，远处有薄雾，空气清透，冷暖过渡' },
+  { id: 'morning_blue', brief: '上午：通透的蓝天与少量白云，光线清爽明亮，色彩干净' },
+  { id: 'noon_high', brief: '正午：高亮的顶光，影子短而清晰，色彩饱和、对比强' },
+  { id: 'afternoon_slant', brief: '午后：斜射的阳光拉出长影，暖色轮廓光勾出沙发边缘' },
+  { id: 'golden_hour', brief: '日落前一小时：金色暖光从侧后方照来，天空带粉橙渐变，但沙发正面仍被照亮' },
+  { id: 'after_rain', brief: '雨后初晴：空气格外清透，地面有浅浅的水光倒影，云层间透出阳光' },
+  { id: 'soft_overcast', brief: '薄云天：明亮均匀的散射光，阴影柔和，色彩温润细腻' },
+  { id: 'cumulus_day', brief: '晴天大朵积云：蓝天上堆着体积感很强的白云，阳光明亮，云影落在远景上' }
+];
+/** 各类轮换（时刻、地面、机位）每位用户最近用过的 id，键是 `${kind}:${userId}` */
+const recentPicksByKey = new Map<string, string[]>();
+
+/** 从 list 里挑一个这位用户最近 avoidLast 次没用过的，并记下 */
+function pickRotating<T extends { id: string }>(kind: string, list: T[], userId: string, avoidLast: number, random: () => number, alsoUsed: string[] = []): T {
+  const key = `${kind}:${userId}`;
+  const recent = recentPicksByKey.get(key) || [];
+  // 画布里存的记录（重启不丢）+ 进程内存，最近 avoidLast 次都避开
+  const avoid = new Set([...alsoUsed, ...recent].slice(-avoidLast));
+  const pool = list.filter(t => !avoid.has(t.id));
+  const from = pool.length ? pool : list;
+  const picked = from[Math.floor(random() * from.length) % from.length];
+  recentPicksByKey.set(key, [...recent.filter(x => x !== picked.id), picked.id].slice(-list.length));
+  return picked;
+}
+
+/** 选一个这位用户最近 4 次没用过的时刻，并记下 */
+export function pickSceneTime(userId: string, random: () => number = Math.random): { id: string; brief: string } {
+  return pickRotating('time', SCENE_TIMES, userId, 4, random);
+}
+
+/**
+ * 地面与前景：12-10 试跑 18 个新方向，背景各不相同，但前景几乎都是“浅色石板 + 大块地毯”，
+ * 整组看起来像同一套摆拍。每次轮换一种，构思的 props 和出图的 [构图] 都按它写。
+ */
+export interface SceneStaging {
+  id: string;
+  brief: string;
+}
+
+export const SCENE_STAGINGS: SceneStaging[] = [
+  { id: 'native_ground', brief: '不铺地毯：沙发直接落在场景本身的地面上（草坪、木栈道、细沙上的平台、碎石或水边石滩，按场景选），地面的真实质感清楚可见' },
+  { id: 'wood_deck', brief: '温润的宽板木地板或柚木甲板，木纹清楚；沙发下一块比沙发略小的手工编织羊毛地毯' },
+  { id: 'terrazzo', brief: '水磨石或彩色碎石磨光地面，沙发下一块圆形或不规则形状的短绒地毯，颜色取自场景配色' },
+  { id: 'terracotta', brief: '陶土方砖或手工烧制砖地面，带自然的色差；沙发下一块剑麻或黄麻编织地毯，有手作感' },
+  { id: 'water_edge', brief: '沙发所在平台的前景边缘外是一片平静的浅水面或倒影池，水面映出沙发和天空；平台不铺地毯' },
+  { id: 'dark_stone', brief: '深色板岩或火山石地面，沙发下一块浅色厚绒地毯，深浅对比把沙发托出来' },
+  { id: 'gravel_moss', brief: '细碎石与苔藓、踏步石组成的地面，前景角落有少量低矮的地被植物；不铺地毯' },
+  { id: 'pale_stone', brief: '浅色石灰石或洞石大板地面，沙发下一块大尺寸的浅色羊毛地毯' }
+];
+
+export function findSceneStaging(id: unknown): SceneStaging | undefined {
+  return typeof id === 'string' ? SCENE_STAGINGS.find(s => s.id === id) : undefined;
+}
+
+/** 选一个这位用户最近 4 次没用过的地面与前景，并记下 */
+export function pickSceneStaging(userId: string, alsoUsed: string[] = [], random: () => number = Math.random): SceneStaging {
+  return pickRotating('staging', SCENE_STAGINGS, userId, 4, random, alsoUsed);
+}
+
+/**
+ * 机位与构图：以前固定“三分之四侧前方、广角低机位、沙发宽 50%–58%”，18 张图沙发的位置、大小、角度都一样。
+ * 几种机位都守住排版要的约束：沙发顶部不高于 42%、底边在 72%–80%、标题那一侧上方留空（templateA 按 productBox 避让）；
+ * 沙发宽度不低于 44%，细节裁切才有足够像素。
+ */
+export interface SceneFraming {
+  id: string;
+  /** 镜头与机位 */
+  camera: string;
+  /** 沙发视角 */
+  view: string;
+  /** 沙发宽度占画面的比例 */
+  width: string;
+}
+
+export const SCENE_FRAMINGS: SceneFraming[] = [
+  { id: 'three_quarter', camera: '广角镜头（约 24–28mm）、机位略低，空间显得开阔高大', view: '三分之四侧前方视角（偏转约 30°–40°）', width: '50%–58%' },
+  { id: 'near_front', camera: '约 35mm 镜头、机位与坐面差不多高，画面平稳端正', view: '接近正面的视角（只偏转约 10°–15°），沙发正面完整展开，构图稳重对称', width: '52%–60%' },
+  { id: 'wide_env', camera: '约 28mm 镜头、机位退远一些，前景多留一段地面和道具，环境感更强', view: '三分之四侧前方视角（偏转约 25°–35°）', width: '44%–50%' },
+  { id: 'eye_level_tele', camera: '约 50mm 镜头、平视机位，透视压缩，远景显得更大、更贴近沙发', view: '三分之四侧前方视角（偏转约 20°–30°）', width: '48%–56%' },
+  { id: 'deep_angle', camera: '广角镜头（约 24mm）、机位略低', view: '侧前方较大的角度（偏转约 40°–50°），沙发斜向往远处延伸，扶手和侧面轮廓更立体', width: '48%–56%' }
+];
+
+export function findSceneFraming(id: unknown): SceneFraming | undefined {
+  return typeof id === 'string' ? SCENE_FRAMINGS.find(s => s.id === id) : undefined;
+}
+
+/** 选一个这位用户最近 3 次没用过的机位，并记下 */
+export function pickSceneFraming(userId: string, alsoUsed: string[] = [], random: () => number = Math.random): SceneFraming {
+  return pickRotating('framing', SCENE_FRAMINGS, userId, 3, random, alsoUsed);
+}
+
+/**
+ * 最近用过的命名：只看整名撞车时，模型爱用的几个字（序、岩、栖、境）会反复出现（12-10 试跑花序 / 书序 / 岩序）。
+ * 记下每位用户最近的名字，构思时列出这些字让模型避开。
+ */
+const recentNamesByUser = new Map<string, string[]>();
+/** 只看最近 12 个名字：看得太多，几乎每个常用字都出现过两次，就没字可用了 */
+const NAME_KEEP = 12;
+
+export function rememberPosterName(userId: string, name: string): void {
+  const n = name.trim();
+  if (!n) return;
+  const list = (recentNamesByUser.get(userId) || []).filter(x => x !== n);
+  list.push(n);
+  recentNamesByUser.set(userId, list.slice(-NAME_KEEP));
+}
+
+/** 这位用户最近命名里出现过 2 次及以上的字，加上最近 4 个名字用过的字 */
+export function overusedNameChars(userId: string, extraNames: string[] = []): string[] {
+  const names = [...extraNames, ...(recentNamesByUser.get(userId) || [])].filter(Boolean).slice(-NAME_KEEP);
+  const count = new Map<string, number>();
+  for (const n of names) for (const c of new Set(Array.from(n))) count.set(c, (count.get(c) || 0) + 1);
+  const out = new Set<string>();
+  for (const [c, k] of count) if (k >= 2) out.add(c);
+  for (const n of names.slice(-4)) for (const c of Array.from(n)) out.add(c);
+  return [...out].filter(c => /[\u4e00-\u9fff]/.test(c));
+}
+
+/**
+ * 用户要求里是不是自己定了场景（地点 / 背景 / 环境）。只有这种情况才不给候选场景；
+ * 以前只要写了要求（哪怕只是“加个人物”“抱枕要同款”）就不给候选，模型就挑回自己最顺手的那几个。
+ */
+export function hintNamesScene(hint: string | undefined): boolean {
+  return /场景|背景|环境|室内|室外|户外|客厅|卧室|书房|阳台|露台|庭院|花园|园林|海|湖|江|河|溪|瀑布|山|峡谷|森林|树林|竹|草原|草地|沙漠|沙丘|雪|冰|城市|夜景|天台|星空|极光|建筑|美术馆|酒店|别墅|花田|花海|田野|梯田|乡村|岛|泳池|温室|日落|黄昏|清晨|夜晚/.test(String(hint || ''));
 }
 
 /** 两个命名算不算撞名：完全相同，或用字集合相同（云栖 / 栖云） */

@@ -3530,6 +3530,12 @@ export function useCreativeCanvasWorkspace(
         const c = (n.data as any).templatePoster.concept;
         return { name: c.name, idea: c.idea, sceneDirection: c.sceneDirection, angle: c.angle, tableStyle: c.tableStyle, sellingPoint: c.sellingPoint, keyElements: c.keyElements };
       });
+    // 整张画布（所有产品）出过的海报的场景、地面、机位、命名：服务端内存记录重启就丢，画布里的才是长期的，场景库轮完前不重复
+    const canvasUsed = currentNodes
+      .map(n => (n.data as any)?.templatePoster?.concept)
+      .filter((c: any) => c?.name)
+      .slice(-60)
+      .map((c: any) => ({ name: c.name, sceneDirection: c.sceneDirection, staging: c.staging, framing: c.framing }));
     // 企划内容只给它所属的那张产品图用
     const screen = ownsCurrentPlan && params?.screenIndex ? currentRun?.plan?.screens?.find(s => s.screenIndex === params.screenIndex) : undefined;
     const planContext = !ownsCurrentPlan ? '' : [
@@ -3596,6 +3602,7 @@ export function useCreativeCanvasWorkspace(
         hint: params?.hint,
         planContext,
         used,
+        canvasUsed,
         detailCount,
         detailPhotoCount: detailPhotos.length,
         ...(fixedCopy ? { fixedCopy } : {}),

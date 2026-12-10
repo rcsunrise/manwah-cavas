@@ -95,6 +95,16 @@ describe('poster template A · packaging mark', () => {
     expect(noPack).toContain('没有包装膜和品牌标识');
     expect(noPack).not.toContain('必须原样保留');
   });
+
+  it('有人物时写明人体与单个脚踏规则（防多手、脚踏重影），没人物时不写', () => {
+    const withPerson = buildTemplateAHeroPrompt(sanitizeConcept({ name: '紫暮', person: '一位年轻女性半躺在打开的功能位上' }));
+    expect(withPerson).toContain('两只胳膊、两只手');
+    expect(withPerson).toContain('不要双手枕在脑后');
+    expect(withPerson).toContain('不要再画第二层脚踏');
+    const noPerson = buildTemplateAHeroPrompt(sanitizeConcept({ name: '紫暮' }));
+    expect(noPerson).toContain('画面里不要出现人物');
+    expect(noPerson).not.toContain('两只胳膊、两只手');
+  });
 });
 
 describe('poster template A · copy length', () => {

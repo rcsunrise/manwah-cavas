@@ -4,7 +4,7 @@ import { AuthenticatedRequest } from '../types';
 import { optionalAuthenticateToken } from '../middleware/auth';
 import { VideoSourceImageResolver } from '../services/video/videoSourceImageResolver';
 import { requestGatewayImage } from '../services/spaceImageGenerationService';
-import { buildSingleChairHeroPrompt, buildTemplateAHeroPrompt, generatePosterConcept, orderDualDetails, sanitizeConcept, sanitizeFixedCopy, UsedPosterConcept, clampDetailCount, cutDetailDesc, MAX_DETAIL_CELLS } from '../services/posterTemplate/posterConcept';
+import { buildSingleChairHeroPrompt, buildTemplateAHeroPrompt, generatePosterConcept, orderDualDetails, sanitizeCanvasUsed, sanitizeConcept, sanitizeFixedCopy, UsedPosterConcept, clampDetailCount, cutDetailDesc, MAX_DETAIL_CELLS } from '../services/posterTemplate/posterConcept';
 import { circleCropRect, cropDetail, isArmTarget, locateDetails, matchDetailPhotos, refineDetails } from '../services/posterTemplate/detailCrop';
 import { buildCatalogSheet, catalogTablesOf, COFFEE_TABLE_SERIES_LABEL, findCatalogTable, isCoffeeTableSeries, loadCatalogTableImage } from '../services/posterTemplate/coffeeTableCatalog';
 import { composeTemplateA, detailImageRects, templateADetailAspect, TEMPLATE_A_HERO_RATIO } from '../services/posterTemplate/templateA';
@@ -192,6 +192,7 @@ router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
         hint: typeof hint === 'string' ? hint.slice(0, 1500) : undefined,
         planContext: typeof planContext === 'string' ? planContext.slice(0, 1500) : undefined,
         used: usedConcepts,
+        canvasUsed: sanitizeCanvasUsed(req.body?.canvasUsed),
         detailCount: clampDetailCount(req.body?.detailCount),
         detailPhotoCount: Math.max(0, Math.min(MAX_DETAIL_CELLS, Math.round(Number(req.body?.detailPhotoCount) || 0))),
         // 产品节点里录入的标题 / 正文：原样上海报，没录入的才由模型写

@@ -14,7 +14,8 @@
 - 细节标题（左图右文的 3/4 格）一排用同一字号：fitDetailTitleSize 取每格一行放得下的字号的最小值（3 格 40→32，4 格 32→24），最小字号仍放不下才换行；4 格以上提示词要 4–5 字标题（detailTitleRule）。
 - 茶几：产品节点“搭配茶几”选贵族/绅士/美居时，构思把该系列茶几拼成编号目录图让模型按沙发款式挑（coffeeTableCatalog.ts，concept.tableStyle = `ct-商品编码`），出图把茶几图作为 secondary_product 传入；选“随机”走 coffeeTables.ts 文字款式库。摆放统一用 coffeeTables.ts 的 TABLE_PLACEMENT（正前方、对没打开的座位居中、不超出沙发两端；单椅用 SINGLE_SEAT_TABLE_PLACEMENT 放侧前方）；构思不写茶几位置（CONCEPT_TABLE_PLACEMENT），出图前 stripTableOffset 去掉场景里“偏左/错开/避开/不遮扶手”这类分句——以前模型会把茶几挪到沙发外侧。素材在 assets/coffee-tables，从 08_纯茶几素材 用 `python -X utf8 scripts/import_coffee_tables.py` 重新导入。
 - 单椅判断（不放抱枕、茶几放侧前方）：构思 / DNA 关键词 / 视觉问答任一为是就算。DNA 里出现双人、2+1、组合、模块等多座字眼时，“单人位、单人功能位”不算单椅（MULTI_SEAT_RE，12-09 霞栖、悬衡被误判）。
-- 场景方向库 sceneDirections.ts：按产品轮换未用过的方向；namesCollide 防撞名（同字集合算撞）。
+- 场景方向库 sceneDirections.ts（12-10 扩到 15 个类别：加园林庭院 / 挑高大空间 / 海岸小镇 / 田园 / 热带）：**整个库轮完之前用过的方向不再给**（用户要求不重复出现）：避开整张画布所有产品出过的（前端传 canvasUsed，存在画布里、重启不丢）+ 该用户近期（进程内存）+ 同批并发占住的类别；时刻 SCENE_TIMES、地面与前景 SCENE_STAGINGS、机位 SCENE_FRAMINGS 每次轮换，后两者存进 concept.staging / framing 给出图的 [构图]（旧概念没有就按三分之四侧前方）；命名列出最近 12 个名字用过的字让模型换字（overusedNameChars）。只有要求里说了场景（hintNamesScene）或有参考图才不给候选——以前任何要求都会关掉轮换，模型就回到竹林、薰衣草、湖景。namesCollide 防撞名（同字集合算撞）。
+- 包装膜英文字样（如 CHEERS）在主场景提示词里逐字母拼出（packagingLetterRule），否则常画成“C EERS”。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTemplatePoster / handleAddProductNode；按产品节点加锁，多产品可并发。只有主产品节点（img-node-1 / product-image-node-1）带 DNA 和企划，其他产品以图片为准。
 - 对话框附件“加为新产品”，一次最多 4 张。
 - 文案写法（学同行沙发海报）统一在 sofaCopyStyle.ts：细节标题“特征 + 部位名”、细节正文看得见→体感→生活片刻的整句（三个短分句：3 格 18–26 字、4 格 16–22、5–6 格一行 ≤16）、副标题 8–13 字（标题区一行约 13 字）。模板 A 构思和文案反推都引用它，改写法只改这一个文件。

@@ -2,7 +2,7 @@ import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
-import { findSceneDirection, namesCollide, pickSceneCandidates, SceneDirection } from './sceneDirections';
+import { findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SceneDirection, SceneFraming, SceneStaging } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
 import { CatalogCoffeeTable, catalogCandidatesRule, catalogTableHeroRule, CoffeeTableSeries, findCatalogTable } from './coffeeTableCatalog';
@@ -202,6 +202,27 @@ export interface PosterConcept {
   secondProduct?: number;
   /** 用户要求画在产品上的配件，如“右侧扶手外侧收纳袋里插着一个黑色遥控器”；没有为空串 */
   productExtras?: string;
+  /** 本次地面与前景（sceneDirections.ts 的 SCENE_STAGINGS），出图的 [构图] 按它写 */
+  staging?: string;
+  /** 本次机位与构图（SCENE_FRAMINGS） */
+  framing?: string;
+}
+
+/** 整张画布（所有产品）出过的海报：场景、地面、机位、命名都避开，画布存着，服务重启也不丢 */
+export interface CanvasUsedPoster {
+  name?: string;
+  sceneDirection?: string;
+  staging?: string;
+  framing?: string;
+}
+
+export function sanitizeCanvasUsed(raw: unknown): CanvasUsedPoster[] {
+  if (!Array.isArray(raw)) return [];
+  const str = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+  return raw
+    .filter(u => u && typeof u === 'object')
+    .slice(-60)
+    .map((u: any) => ({ name: str(u.name, 8), sceneDirection: str(u.sceneDirection, 40), staging: str(u.staging, 40), framing: str(u.framing, 40) }));
 }
 
 export type PosterLayout = 'standard' | 'dual';
@@ -243,6 +264,16 @@ export interface PosterConceptInput {
   tableCatalog?: { series: CoffeeTableSeries; items: CatalogCoffeeTable[]; sheet: { data: string; mimeType: string } };
   /** 给模型挑选的候选场景方向（不同类别）；不传时按轮换自动选 */
   sceneCandidates?: SceneDirection[];
+  /** 本次时刻与天气（sceneDirections.ts 的 SCENE_TIMES 轮换），lighting 按它写 */
+  sceneTime?: string;
+  /** 本次地面与前景（不传时轮换），props 里的地面 / 地毯按它写 */
+  sceneStaging?: SceneStaging;
+  /** 本次机位（不传时轮换），存进 concept.framing 给出图用 */
+  sceneFraming?: SceneFraming;
+  /** 整张画布出过的海报（所有产品） */
+  canvasUsed?: CanvasUsedPoster[];
+  /** 命名里避开的字（最近用得多的），不传时按用户近期命名算 */
+  avoidNameChars?: string[];
   /** 本次创意切入角度；不传时按轮换自动选 */
   angle?: CreativeAngle;
   /** 底部细节格数（3–6），默认 3 */
@@ -512,7 +543,7 @@ ${input.planContext ? `\n[已有企划参考]\n${input.planContext}\n` : ''}${hi
     input.angle
       ? `\n[本次创意切入角度（必须采用）]\n${input.angle.label}：${input.angle.brief}\n`
       : ''
-  }${sceneBlock(input)}${usedBlock(input.used)}
+  }${sceneBlock(input)}${usedBlock(input.used)}${nameCharsBlock(input.avoidNameChars)}
 [版式（固定，不用你设计）]
 上方是产品主场景大图，左上角（或右上角）放标题区：两字命名 + 一句副标题 + 一行灵感小字；底部一栏 ${clampDetailCount(input.detailCount)} 格，每格是一个产品部位的真实特写 + 标题 + 一两句说明。
 
@@ -577,10 +608,10 @@ ${SOFA_EYE}
   "scene": "把上面五项连成一段完整的画面描述，180–300 字，给摄影师看。不要描述沙发本身的造型（以产品图为准），不要写茶几放在哪、往哪边偏（出图时按固定规则摆），不要出现任何文字或标牌。",
   "tableStyle": "从茶几候选或茶几目录里挑中的 id（没有候选时输出空字符串）",
   "functionOpen": "产品图里功能位是否打开（脚踏伸出 / 靠背后仰 / 头枕升起），true 或 false",
-  "person": "只有用户明确要求人物时才写，20–40 字，如“一位穿浅色针织衫的年轻女性半躺在打开的功能位上看书”；默认空字符串",
+  "person": "只有用户明确要求人物时才写，20–40 字，如“一位穿浅色针织衫的年轻女性半躺在打开的功能位上看书”；两只手放在哪写清楚且只写一处，不要写双手枕在脑后、抱膝这类手被挡住的姿势；默认空字符串",
   "attachmentParts": ["每张用户附图实际拍到的部位或内容，按附图顺序；没有附图就输出空数组"],
   "attachmentRoles": ["每张用户附图的用途：detail / product / scene / ignore；没有附图就输出空数组"],
-  "packaging": "只看产品图：沙发上如果真实带有包装膜或品牌标识（例如底部透明包装膜上印着红蓝色品牌字样），用一句话写明位置、颜色和图案，如“沙发底部座位正面有透明包装膜，印红色飞机图标和蓝色 CHEERS 字样”；图里没有就输出空字符串 \\"\\"，不要猜、不要编",
+  "packaging": "只看产品图：沙发上如果真实带有包装膜或品牌标识（例如底部透明包装膜上印着红蓝色品牌字样），用一句话写明位置、颜色和图案，如“沙发底部座位正面有透明包装膜，印红色飞机图标和蓝色 CHEERS 字样”；英文品牌字样按完整拼写写出（被反光、褶皱挡住的字母按品牌名补全，CHEERS 不要写成 C EERS）；图里没有就输出空字符串 \\"\\"，不要猜、不要编",
   "stripColor": "#RRGGBB，海报底部细节栏的底色：一般用暖白 #F7F3EE；只有用户明确要深色场景时才用与场景同色系的深色",
   "accentColor": "#RRGGBB，与产品主色和场景协调的点缀色，用于标题下的短横线",
   "titleSide": "left 或 right，标题放哪一侧（这一侧上方是天空、远景或结构的大曲面，明暗均匀）",
@@ -642,8 +673,17 @@ function sceneBlock(input: PosterConceptInput): string {
     return `\n[本次场景方向（必须采用，命名、意象、道具都要和它呼应）]\n${input.sceneDirection.label}：${input.sceneDirection.brief}\n`;
   }
   const list = input.sceneCandidates || [];
-  if (list.length === 0) return '';
-  return `\n[候选场景（从中选一个和卖点最相关的，sceneDirection 填它的 id）]\n${list.map(d => `- ${d.id}｜${d.label}：${d.brief}`).join('\n')}\n`;
+  const time =
+    (input.sceneTime ? `\n[本次时刻与天气（lighting 按它写，和场景搭配）]\n${input.sceneTime}\n` : '') +
+    (input.sceneStaging ? `\n[本次地面与前景（props 和 scene 里的地面、地毯按它写，不要换回浅色石板加大地毯）]\n${input.sceneStaging.brief}\n` : '');
+  if (list.length === 0) return time;
+  return `\n[候选场景（从中选一个和卖点最相关的，sceneDirection 填它的 id；不要再自己换成竹林、薰衣草、湖畔这类没在候选里的场景）]\n${list.map(d => `- ${d.id}｜${d.label}：${d.brief}`).join('\n')}\n${time}`;
+}
+
+/** 最近命名用得多的字：整名不撞也会反复出现“序、岩、栖”，列出来让模型换字 */
+function nameCharsBlock(chars: string[] | undefined): string {
+  if (!chars?.length) return '';
+  return `\n[命名换字] 最近的海报命名已经用过这些字，这次的 name 不要再用其中任何一个字：${chars.slice(0, 40).join('、')}\n`;
 }
 
 function usedBlock(used: UsedPosterConcept[] | undefined): string {
@@ -764,6 +804,8 @@ export function sanitizeConcept(raw: any): PosterConcept {
     titleSide: raw?.titleSide === 'right' ? 'right' : 'left',
     details,
     sceneDirection: findSceneDirection(raw?.sceneDirection)?.id,
+    staging: findSceneStaging(raw?.staging)?.id,
+    framing: findSceneFraming(raw?.framing)?.id,
     angle: findCreativeAngle(raw?.angle)?.id,
     tableStyle: findCoffeeTableStyle(raw?.tableStyle)?.id || findCatalogTable(raw?.tableStyle)?.id,
     sellingPoint: cut(raw?.sellingPoint, 40, ''),
@@ -796,13 +838,47 @@ export function dualDefaultHint(hint: string | undefined): string {
   return [base, ...extra].filter(Boolean).join('\n');
 }
 
+/**
+ * 构思入口：先定场景候选与时刻，再构思。
+ * 候选要避开“这款产品在本画布出过的”和“这位用户最近（跨画布、跨产品、同批并发）用过的”方向；
+ * 只有用户要求里自己说了场景、或给了参考图时才不给候选。
+ */
 export async function generatePosterConcept(input: PosterConceptInput, userId = 'system'): Promise<PosterConcept> {
+  const hasSceneSource = hintNamesScene(input.hint) || Boolean(input.referenceImage);
+  const canvas = input.canvasUsed || [];
+  const ids = (list: Array<string | undefined>) => list.filter((x): x is string => Boolean(x));
+  // 画布记录在前（更早），本产品与进程内存在后：最近的排在最后
+  const usedIds = ids([...canvas.map(u => u.sceneDirection), ...(input.used || []).map(u => u?.sceneDirection)]);
+  const candidates =
+    input.sceneCandidates ||
+    (input.sceneDirection || hasSceneSource ? undefined : pickSceneCandidates([...usedIds, ...recentSceneDirections(userId)]));
+  const sceneTime = input.sceneTime || (hasSceneSource ? undefined : pickSceneTime(userId).brief);
+  // 地面和机位：参考图自带构图时不轮换；用户只说了场景仍然轮换（场景不等于地面和机位）
+  const sceneStaging = input.sceneStaging || (input.referenceImage ? undefined : pickSceneStaging(userId, ids(canvas.map(u => u.staging))));
+  const sceneFraming = input.sceneFraming || (input.referenceImage ? undefined : pickSceneFraming(userId, ids(canvas.map(u => u.framing))));
+  const avoidNameChars = input.avoidNameChars || overusedNameChars(userId, ids(canvas.map(u => u.name)));
+  const release = candidates ? reserveSceneCandidates(userId, candidates.map(c => c.id)) : undefined;
+  let chosen: string | undefined;
+  try {
+    const concept = await generatePosterConceptOnce({ ...input, sceneCandidates: candidates, sceneTime, sceneStaging, avoidNameChars }, userId);
+    chosen = concept.sceneDirection;
+    if (sceneStaging) concept.staging = sceneStaging.id;
+    if (sceneFraming && concept.layout !== 'dual') concept.framing = sceneFraming.id;
+    if (!input.fixedCopy?.name) rememberPosterName(userId, concept.name);
+    return concept;
+  } finally {
+    if (release) release(chosen);
+    else if (chosen) rememberSceneDirection(userId, chosen);
+  }
+}
+
+async function generatePosterConceptOnce(input: PosterConceptInput, userId: string): Promise<PosterConcept> {
   if (input.forceDual) input = { ...input, hint: dualDefaultHint(input.hint) };
 
   // 用户自己提了场景要求时不强加方向；否则按这款产品用过的方向轮换
   const used = (input.used || []).filter(u => u && typeof u.name === 'string' && u.name.trim());
   // 按这款产品用过的角度与场景轮换：角度决定从哪个卖点出发，候选场景来自最近没用过的类别，由模型按卖点挑一个
-  const hasSceneSource = Boolean(input.hint || input.referenceImage);
+  const hasSceneSource = hintNamesScene(input.hint) || Boolean(input.referenceImage);
   const angle = input.angle || (hasSceneSource ? undefined : pickCreativeAngle(used.map(u => u.angle).filter((x): x is string => Boolean(x))));
   const direction = input.sceneDirection;
   // 茶几款式按这款产品用过的轮换；用户要求里自己说了茶几就按用户的
@@ -988,6 +1064,29 @@ export function orderDualDetails<T extends { key: string; title: string; locate?
   return slots.map(d => d || rest.shift()).filter((d): d is T => Boolean(d));
 }
 
+/**
+ * 包装膜上的英文品牌字样逐字母拼出来：只说“原样画出 CHEERS”时，生图模型常把 H 画丢成“C EERS”（12-10 紫暮、竹息两张都是）。
+ * 返回空串表示描述里没有英文字样。
+ */
+export function packagingLetterRule(packaging: string): string {
+  const words = Array.from(new Set((packaging.match(/[A-Za-z][A-Za-z0-9&'-]+/g) || []).map(w => w.toUpperCase()))).slice(0, 3);
+  if (words.length === 0) return '';
+  return words
+    .map(w => `英文字样「${w}」逐个字母是 ${Array.from(w).join('-')}，共 ${w.length} 个字母`)
+    .join('；') +
+    '。每个字母都要完整画出、清楚可读、间距均匀，不能缺字母、不能留空档、不能被包装膜的反光或褶皱挡住；每一处出现的标识（每个座位正面、脚踏底面）都按这个拼写。';
+}
+
+/**
+ * 主场景里有人物时的人体 / 脚踏规则（模板 A 与模板 D 第二张共用）。
+ * 12-10 紫暮：双手枕在脑后又多画了一只放在腹部的手，脚踏画成两层重叠——像两张图叠在一起。
+ * 双手枕脑后、抱膝这类手被挡住的姿势最容易多出手，构思和出图都避开。
+ */
+export const HERO_PERSON_BODY_RULE =
+  '人体结构完整正常：只有一位人物，两只胳膊、两只手，每只手都连着自己的手臂、手指数量正常，两只手各在一处、清楚可见（如自然放在腹前、搭在扶手上或拿着书 / 杯子）；' +
+  '不要双手枕在脑后、不要抱膝，扶手、靠背、座面、茶几上不要出现多余的手、手臂或腿，人物身上和身后不要有半透明的重影、第二个轮廓。' +
+  '脚踏只有产品图里那一个，人物双腿放在它上面；不要再画第二层脚踏、重叠的脚踏轮廓或多出来的支架。';
+
 /** 模板 A 主场景的出图提示词：只画主场景，给标题留白，不画文字和细节小窗 */
 export function buildTemplateAHeroPrompt(
   concept: PosterConcept,
@@ -1002,6 +1101,9 @@ export function buildTemplateAHeroPrompt(
   const clean = (t: string) => (hasEffects ? stripEffectMentions(t) : t);
   const catalogTable = findCatalogTable(concept.tableStyle);
   const other = concept.titleSide === 'right' ? '左' : '右';
+  // 旧概念没有机位记录：按原来的三分之四侧前方
+  const framing = findSceneFraming(concept.framing) || findSceneFraming('three_quarter')!;
+  const staging = findSceneStaging(concept.staging);
   const dnaLines: string[] = [];
   if (dna?.primaryColor) dnaLines.push(`主色：${dna.primaryColor}`);
   if (Array.isArray(dna?.materials) && dna.materials.length) dnaLines.push(`材质：${dna.materials.join('、')}`);
@@ -1048,15 +1150,15 @@ ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 色彩饱满、有主次和冷暖对比，不要整张图一个灰调；光线有方向、有层次，带光斑、倒影或轮廓光。
 
 [构图]
-横幅 16:9，广角镜头（约 24–28mm）、机位略低，空间显得开阔高大。
-参考图中的沙发是画面唯一主角，三分之四侧前方视角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 50%–58%；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。沙发下有地毯或与场景相配的地面，${pillows ? '沙发上摆一对同款抱枕。' : '沙发上不放抱枕、靠垫或毯子。'}
+横幅 16:9，${framing.camera}。
+参考图中的沙发是画面唯一主角，${framing.view}，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 ${framing.width}；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。${staging ? `地面与前景：${staging.brief}。` : '沙发下有地毯或与场景相配的地面，'}${pillows ? '沙发上摆一对同款抱枕。' : '沙发上不放抱枕、靠垫或毯子。'}
 [抱枕]
 ${pillows ? PILLOW_RULE : NO_PILLOW_RULE}
 [茶几]
 ${catalogTable ? catalogTableHeroRule(catalogTable, singleSeat) : coffeeTableRule(findCoffeeTableStyle(concept.tableStyle), tablePlacement(singleSeat))}
 茶几的位置以这里的摆放规则为准，上面场景描述里关于茶几位置的说法不算数。
 茶几上的花器、绿植要低矮，放在茶几远离扶手的一侧；画面里任何花瓶、绿植、枝叶都不能挡在沙发两侧扶手前面，两只扶手要完整露出。
-${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透视窗、按摩球、热浪、波纹、箭头、图标会在后期用矢量图形叠加：画面里一律不要画这些，也不要把沙发画成剖面或半透明；沙发外观、靠背、座位和脚踏的形状与产品图完全一致。\n' : ''}${concept.person ? `[人物] ${clean(concept.person)}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。` : '画面里不要出现人物。'}
+${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透视窗、按摩球、热浪、波纹、箭头、图标会在后期用矢量图形叠加：画面里一律不要画这些，也不要把沙发画成剖面或半透明；沙发外观、靠背、座位和脚踏的形状与产品图完全一致。\n' : ''}${concept.person ? `[人物] ${clean(concept.person)}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。${HERO_PERSON_BODY_RULE}` : '画面里不要出现人物。'}
 画面${side}上方（约画面宽度 40%、高度 40% 的区域）后期要排版标题：这里是天空、远景或结构的大曲面，明暗均匀，不放植物、树枝、灯具、密集的小物件和强高光点（植物只能放在画面另一侧或前景角落）；但不要画成一面空墙。
 商业中画幅相机质感，材质和光影像真实摄影。
 
@@ -1065,7 +1167,7 @@ ${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透�
 面料要和产品图一样真实：纱线颗粒、色点、编织起伏都清楚可见，不要画成平滑的纯色布面或塑料感；颜色不偏色、不发灰、不变深。${concept.functionOpen ? '\n功能位保持和产品图一样的打开状态（脚踏伸出 / 靠背后仰）。' : ''}
 ${dnaLines.length ? dnaLines.join('\n') + '\n' : ''}${
     concept.packaging
-      ? `参考图里的产品自带包装膜与品牌标识（${concept.packaging}）：这是产品的一部分，必须原样保留——位置、大小、颜色、图案都和参考图一致，标识按原样画出，不要改字、不要重排字母、不要虚化掉。除此之外的保护膜、贴纸、吊牌仍然去掉。`
+      ? `参考图里的产品自带包装膜与品牌标识（${concept.packaging}）：这是产品的一部分，必须原样保留——位置、大小、颜色、图案都和参考图一致，标识按原样画出，不要改字、不要重排字母、不要虚化掉。${packagingLetterRule(concept.packaging)}除此之外的保护膜、贴纸、吊牌仍然去掉。`
       : '参考图里的产品没有包装膜和品牌标识：不要给沙发添加任何包装膜、贴纸、标签、吊牌或 Logo；参考图里若有保护膜、贴纸、吊牌，一律去掉。'
   }
 
@@ -1115,7 +1217,7 @@ export function buildSingleChairHeroPrompt(
 横幅 4:3，三分之四侧前方视角，椅子完整入画、位于画面中部略偏右，宽度约占画面 55%–65%，四周留出场景。
 这一张和另一张主场景是同一个地方、同一时刻的光线与配色（标为“场景参考”的图就是主场景，空间、地面、远景、光线、色调照着它，换一个机位）。
 椅子保持产品图里的状态（功能位打开 / 脚踏伸出就照样打开）。
-${person ? `[人物] ${person}。人物比例真实、姿态放松，自然靠在靠背上、双腿放在伸出的脚踏上，表情惬意；人物不要挡住扶手外侧和椅子的整体轮廓。` : '画面里不要出现人物。'}`;
+${person ? `[人物] ${person}。人物比例真实、姿态放松，自然靠在靠背上、双腿放在伸出的脚踏上，表情惬意；人物不要挡住扶手外侧和椅子的整体轮廓。${HERO_PERSON_BODY_RULE}` : '画面里不要出现人物。'}`;
 
   return `高端家具品牌功能单椅的商业海报场景摄影，主题「${concept.name}」：${concept.idea}
 ${
