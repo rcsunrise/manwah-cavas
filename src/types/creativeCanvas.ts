@@ -345,6 +345,9 @@ export interface ProductImageNodeData extends Record<string, unknown> {
   /** 4/3 产品海报的茶几配套系列：选了就从该系列的真实茶几素材里按款式匹配一款，不选（空）就由 AI 随机画 */
   coffeeTableSeries?: CoffeeTableSeries | '';
   onCoffeeTableSeriesChange?: (series: CoffeeTableSeries | '') => void;
+  /** 4/3 产品海报的背景偏向：indoor = 建筑室内，outdoor = 户外，空 = 不限（两类都轮换） */
+  scenePreference?: ScenePreference | '';
+  onScenePreferenceChange?: (pref: ScenePreference | '') => void;
   onDetailImageUpload?: (index: number, file: File) => void;
   onDetailImageRemove?: (index: number) => void;
   onDetailSlotsChange?: (count: number) => void;
@@ -357,6 +360,14 @@ export interface ProductImageNodeData extends Record<string, unknown> {
 }
 
 export type CoffeeTableSeries = 'noble' | 'gentleman' | 'meiju';
+export type ScenePreference = 'indoor' | 'outdoor';
+
+export const SCENE_PREFERENCE_OPTIONS: Array<{ id: ScenePreference | ''; label: string; title: string }> = [
+  { id: '', label: '不限', title: '室内建筑和户外场景都轮换' },
+  { id: 'indoor', label: '室内建筑', title: '沙发在建筑空间里：美术馆、拱廊、挑高大平层、中庭、温室、庭院回廊，透过大窗看远景' },
+  { id: 'outdoor', label: '户外', title: '沙发在露天环境里：海岸、山野、花田、沙漠、湖边、小镇露台' }
+];
+
 export const COFFEE_TABLE_SERIES_OPTIONS: Array<{ id: CoffeeTableSeries | ''; label: string }> = [
   { id: '', label: '随机' },
   { id: 'noble', label: '贵族' },

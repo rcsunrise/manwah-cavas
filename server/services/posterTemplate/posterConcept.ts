@@ -2,7 +2,7 @@ import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
-import { findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SceneDirection, SceneFraming, SceneStaging } from './sceneDirections';
+import { findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
 import { CatalogCoffeeTable, catalogCandidatesRule, catalogTableHeroRule, CoffeeTableSeries, findCatalogTable } from './coffeeTableCatalog';
@@ -272,6 +272,8 @@ export interface PosterConceptInput {
   sceneFraming?: SceneFraming;
   /** 整张画布出过的海报（所有产品） */
   canvasUsed?: CanvasUsedPoster[];
+  /** 产品节点“背景偏向”：室内建筑 / 户外；不填两类都轮换。要求里自己说了场景或有参考图时不管它 */
+  scenePreference?: ScenePreference;
   /** 命名里避开的字（最近用得多的），不传时按用户近期命名算 */
   avoidNameChars?: string[];
   /** 本次创意切入角度；不传时按轮换自动选 */
@@ -676,8 +678,9 @@ function sceneBlock(input: PosterConceptInput): string {
   const time =
     (input.sceneTime ? `\n[本次时刻与天气（lighting 按它写，和场景搭配）]\n${input.sceneTime}\n` : '') +
     (input.sceneStaging ? `\n[本次地面与前景（props 和 scene 里的地面、地毯按它写，不要换回浅色石板加大地毯）]\n${input.sceneStaging.brief}\n` : '');
+  const pref = input.scenePreference && list.length ? `\n[背景偏向（必须遵守）]\n${SCENE_PREFERENCE_BRIEF[input.scenePreference]}\n` : '';
   if (list.length === 0) return time;
-  return `\n[候选场景（从中选一个和卖点最相关的，sceneDirection 填它的 id；不要再自己换成竹林、薰衣草、湖畔这类没在候选里的场景）]\n${list.map(d => `- ${d.id}｜${d.label}：${d.brief}`).join('\n')}\n${time}`;
+  return `${pref}\n[候选场景（从中选一个和卖点最相关的，sceneDirection 填它的 id；不要再自己换成竹林、薰衣草、湖畔这类没在候选里的场景）]\n${list.map(d => `- ${d.id}｜${d.label}：${d.brief}`).join('\n')}\n${time}`;
 }
 
 /** 最近命名用得多的字：整名不撞也会反复出现“序、岩、栖”，列出来让模型换字 */
@@ -845,22 +848,23 @@ export function dualDefaultHint(hint: string | undefined): string {
  */
 export async function generatePosterConcept(input: PosterConceptInput, userId = 'system'): Promise<PosterConcept> {
   const hasSceneSource = hintNamesScene(input.hint) || Boolean(input.referenceImage);
+  const preference = isScenePreference(input.scenePreference) && !hasSceneSource ? input.scenePreference : undefined;
   const canvas = input.canvasUsed || [];
   const ids = (list: Array<string | undefined>) => list.filter((x): x is string => Boolean(x));
   // 画布记录在前（更早），本产品与进程内存在后：最近的排在最后
   const usedIds = ids([...canvas.map(u => u.sceneDirection), ...(input.used || []).map(u => u?.sceneDirection)]);
   const candidates =
     input.sceneCandidates ||
-    (input.sceneDirection || hasSceneSource ? undefined : pickSceneCandidates([...usedIds, ...recentSceneDirections(userId)]));
+    (input.sceneDirection || hasSceneSource ? undefined : pickSceneCandidates([...usedIds, ...recentSceneDirections(userId)], 3, Math.random, preference));
   const sceneTime = input.sceneTime || (hasSceneSource ? undefined : pickSceneTime(userId).brief);
   // 地面和机位：参考图自带构图时不轮换；用户只说了场景仍然轮换（场景不等于地面和机位）
-  const sceneStaging = input.sceneStaging || (input.referenceImage ? undefined : pickSceneStaging(userId, ids(canvas.map(u => u.staging))));
+  const sceneStaging = input.sceneStaging || (input.referenceImage ? undefined : pickSceneStaging(userId, ids(canvas.map(u => u.staging)), Math.random, preference));
   const sceneFraming = input.sceneFraming || (input.referenceImage ? undefined : pickSceneFraming(userId, ids(canvas.map(u => u.framing))));
   const avoidNameChars = input.avoidNameChars || overusedNameChars(userId, ids(canvas.map(u => u.name)));
   const release = candidates ? reserveSceneCandidates(userId, candidates.map(c => c.id)) : undefined;
   let chosen: string | undefined;
   try {
-    const concept = await generatePosterConceptOnce({ ...input, sceneCandidates: candidates, sceneTime, sceneStaging, avoidNameChars }, userId);
+    const concept = await generatePosterConceptOnce({ ...input, scenePreference: preference, sceneCandidates: candidates, sceneTime, sceneStaging, avoidNameChars }, userId);
     chosen = concept.sceneDirection;
     if (sceneStaging) concept.staging = sceneStaging.id;
     if (sceneFraming && concept.layout !== 'dual') concept.framing = sceneFraming.id;

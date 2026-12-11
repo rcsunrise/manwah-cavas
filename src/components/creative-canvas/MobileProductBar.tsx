@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronUp, Image as ImageIcon, Loader2, Maximize2, Minus,
 import {
   ProductImageNodeData,
   COFFEE_TABLE_SERIES_OPTIONS,
+  SCENE_PREFERENCE_OPTIONS,
   DETAIL_SLOTS_MIN,
   DETAIL_SLOTS_MAX
 } from '../../types/creativeCanvas';
@@ -309,6 +310,28 @@ export const MobileProductBar: React.FC<MobileProductBarProps> = ({ products, on
                           key={opt.id || 'random'}
                           type="button"
                           onClick={() => d.onCoffeeTableSeriesChange?.(opt.id)}
+                          className={`flex-1 py-2 text-[13px] font-bold ${active ? 'bg-[#B28C5A] text-white' : 'bg-white text-stone-500'}`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {d.onScenePreferenceChange && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-[#2C2A29] shrink-0">背景偏向</span>
+                  <div className="flex flex-1 rounded-xl border border-[#E5E0D8] overflow-hidden">
+                    {SCENE_PREFERENCE_OPTIONS.map(opt => {
+                      const active = (d.scenePreference || '') === opt.id;
+                      return (
+                        <button
+                          key={opt.id || 'any'}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => d.onScenePreferenceChange?.(opt.id)}
                           className={`flex-1 py-2 text-[13px] font-bold ${active ? 'bg-[#B28C5A] text-white' : 'bg-white text-stone-500'}`}
                         >
                           {opt.label}

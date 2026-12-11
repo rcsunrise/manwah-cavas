@@ -3346,6 +3346,11 @@ export function useCreativeCanvasWorkspace(
     hasUserMutationRef.current = true;
     setNodes(prev => prev.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, coffeeTableSeries: series } } : n)));
   };
+  // 产品节点选的背景偏向（室内建筑 / 户外，空 = 不限）：生成 4/3 海报时只在这一类场景里轮换
+  const handleSetScenePreference = (nodeId: string, pref: string) => {
+    hasUserMutationRef.current = true;
+    setNodes(prev => prev.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, scenePreference: pref } } : n)));
+  };
   const handleRemoveDetailImage = (nodeId: string, index: number) =>
     patchDetailImages(nodeId, list => list.map((u, i) => (i === index ? null : u)));
   const handleSetDetailSlots = (nodeId: string, count: number) =>
@@ -3576,6 +3581,7 @@ export function useCreativeCanvasWorkspace(
     const fixedCopy = buildFixedPosterCopy((productNode?.data as any)?.posterCopy, detailSlots);
     // 产品节点选了茶几配套系列：服务端从这个系列的真实茶几里按款式挑一款画进主场景
     const tableSeries = String((productNode?.data as any)?.coffeeTableSeries || '');
+    const scenePreference = String((productNode?.data as any)?.scenePreference || '');
     const taskId = addAgentMessage('', {
       taskCard: {
         title: referenceImage ? `${taskTitle}（按参考图）` : attachments.length ? `${taskTitle}（含 ${attachments.length} 张附图）` : taskTitle,
@@ -3609,6 +3615,7 @@ export function useCreativeCanvasWorkspace(
         detailPhotoCount: detailPhotos.length,
         ...(fixedCopy ? { fixedCopy } : {}),
         ...(tableSeries && !singleChair ? { tableSeries } : {}),
+        ...(scenePreference === 'indoor' || scenePreference === 'outdoor' ? { scenePreference } : {}),
         ...(forceDual ? { forceDual } : {})
       });
       const secondImage = concept.layout === 'dual' && concept.secondProduct ? attachments[concept.secondProduct - 1] : undefined;
@@ -5557,6 +5564,7 @@ export function useCreativeCanvasWorkspace(
     handleSetPosterCopy,
     handlePosterCopyFromImage,
     handleSetCoffeeTableSeries,
+    handleSetScenePreference,
     handleClearProductNode,
     handleApproveSceneImage,
     handleRejectSceneImage,
@@ -5714,6 +5722,7 @@ export function useCreativeCanvasWorkspace(
           data.onPosterCopyChange = (patch: Record<string, any>) => nodeActionsRef.current.handleSetPosterCopy(node.id, patch);
           data.onPosterCopyFromImage = (target: { kind: 'main' } | { kind: 'detail'; index: number }) => nodeActionsRef.current.handlePosterCopyFromImage(node.id, target);
           data.onCoffeeTableSeriesChange = (series: string) => nodeActionsRef.current.handleSetCoffeeTableSeries(node.id, series);
+          data.onScenePreferenceChange = (pref: string) => nodeActionsRef.current.handleSetScenePreference(node.id, pref);
         }
 
         // 分组框：放在底层、尺寸由数据决定；锁定分组里的节点不可拖动不可删除

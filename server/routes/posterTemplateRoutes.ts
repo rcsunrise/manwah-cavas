@@ -193,6 +193,7 @@ router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
         planContext: typeof planContext === 'string' ? planContext.slice(0, 1500) : undefined,
         used: usedConcepts,
         canvasUsed: sanitizeCanvasUsed(req.body?.canvasUsed),
+        ...(req.body?.scenePreference === 'indoor' || req.body?.scenePreference === 'outdoor' ? { scenePreference: req.body.scenePreference } : {}),
         detailCount: clampDetailCount(req.body?.detailCount),
         detailPhotoCount: Math.max(0, Math.min(MAX_DETAIL_CELLS, Math.round(Number(req.body?.detailPhotoCount) || 0))),
         // 产品节点里录入的标题 / 正文：原样上海报，没录入的才由模型写

@@ -339,6 +339,31 @@ const COMMON_DIRECTIONS = new Set(['valley_window']);
 export const DARK_DIRECTIONS = new Set(['night_city', 'cosmic', 'aurora_tundra', 'desert_stargaze']);
 const ROTATION = SCENE_DIRECTIONS.filter(d => !DARK_DIRECTIONS.has(d.id));
 
+/**
+ * 背景偏向（产品节点“背景偏向”）：indoor = 沙发在建筑空间里（透过大窗、拱廊、天井看远景），outdoor = 户外自然与街景。
+ * 不选就两类都轮换。
+ */
+export type ScenePreference = 'indoor' | 'outdoor';
+
+export const INDOOR_DIRECTIONS = new Set([
+  'future_arch', 'art_gallery', 'warm_arcade', 'valley_window', 'glass_pavilion',
+  'jiangnan_garden', 'riad_courtyard', 'glass_conservatory', 'library_atrium', 'hotel_atrium', 'modernist_villa'
+]);
+
+export function isScenePreference(v: unknown): v is ScenePreference {
+  return v === 'indoor' || v === 'outdoor';
+}
+
+export function directionSetting(d: SceneDirection): ScenePreference {
+  return INDOOR_DIRECTIONS.has(d.id) ? 'indoor' : 'outdoor';
+}
+
+/** 给构思的一句话：候选已经按偏向筛过，这句防模型自己把场景改到另一类 */
+export const SCENE_PREFERENCE_BRIEF: Record<ScenePreference, string> = {
+  indoor: '这张背景要在建筑空间里：沙发放在有屋顶或连续结构的建筑内部或廊下（美术馆、拱廊、挑高大平层、中庭、温室、庭院回廊等），透过整面落地窗、拱门、天井或敞开的立面看到远景与天空；不要把沙发放到旷野、草地、沙滩这类纯户外地面上。',
+  outdoor: '这张背景要在户外：沙发放在露天的自然或街景环境里（平台、草地、沙地、水边、山野、花田、海岸、小镇露台等），头顶就是天空，四周没有屋顶和墙；不要放进建筑内部或玻璃房里。'
+};
+
 export function findSceneDirection(id: unknown): SceneDirection | undefined {
   return typeof id === 'string' ? SCENE_DIRECTIONS.find(d => d.id === id) : undefined;
 }
@@ -363,15 +388,17 @@ export function pickSceneDirection(usedIds: string[], random: () => number = Mat
  * 给模型挑的候选方向：n 个，彼此类别不同，且避开最近 4 张用过的类别和用过的方向。
  * 这样连出几张时，类别（建筑 / 水域 / 沙漠 / 森林……）一定在变，而不是在“弧形建筑、海边、星际”里打转。
  */
-export function pickSceneCandidates(usedIds: string[], n = 3, random: () => number = Math.random): SceneDirection[] {
+export function pickSceneCandidates(usedIds: string[], n = 3, random: () => number = Math.random, preference?: ScenePreference): SceneDirection[] {
   const used = new Set(usedIds);
+  // 选了背景偏向：只在这一类里轮换（轮完这一类之前同样不重复）
+  const pool = preference ? ROTATION.filter(d => directionSetting(d) === preference) : ROTATION;
   const recentFamilies = new Set(
     usedIds
       .slice(-4)
       .map(id => findSceneDirection(id)?.family)
       .filter(Boolean)
   );
-  const shuffled = [...ROTATION]
+  const shuffled = [...pool]
     .map(d => ({ d, k: random() }))
     .sort((a, b) => a.k - b.k)
     .map(x => x.d);
@@ -393,7 +420,7 @@ export function pickSceneCandidates(usedIds: string[], n = 3, random: () => numb
   tryAdd(d => !used.has(d.id) && !COMMON_DIRECTIONS.has(d.id));
   tryAdd(d => !used.has(d.id));
   // 3) 整个库都用过了：从最早用过的一半里挑，最近用过的一半不给
-  const recentHalf = new Set(usedIds.slice(-Math.ceil(ROTATION.length / 2)));
+  const recentHalf = new Set(usedIds.filter(id => pool.some(d => d.id === id)).slice(-Math.ceil(pool.length / 2)));
   tryAdd(d => !recentHalf.has(d.id));
   // 4) 兜底
   tryAdd(() => true);
@@ -502,8 +529,12 @@ export function findSceneStaging(id: unknown): SceneStaging | undefined {
 }
 
 /** 选一个这位用户最近 4 次没用过的地面与前景，并记下 */
-export function pickSceneStaging(userId: string, alsoUsed: string[] = [], random: () => number = Math.random): SceneStaging {
-  return pickRotating('staging', SCENE_STAGINGS, userId, 4, random, alsoUsed);
+/** 只适合户外的地面（室内偏向时不给） */
+const OUTDOOR_ONLY_STAGINGS = new Set(['native_ground', 'gravel_moss']);
+
+export function pickSceneStaging(userId: string, alsoUsed: string[] = [], random: () => number = Math.random, preference?: ScenePreference): SceneStaging {
+  const list = preference === 'indoor' ? SCENE_STAGINGS.filter(s => !OUTDOOR_ONLY_STAGINGS.has(s.id)) : SCENE_STAGINGS;
+  return pickRotating('staging', list, userId, preference === 'indoor' ? 3 : 4, random, alsoUsed);
 }
 
 /**

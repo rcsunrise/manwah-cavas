@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DARK_DIRECTIONS,
+  directionSetting,
+  INDOOR_DIRECTIONS,
   hintNamesScene,
   overusedNameChars,
   pickSceneCandidates,
@@ -82,6 +84,30 @@ describe('场景丰富度', () => {
     const old = buildTemplateAHeroPrompt(sanitizeConcept({ name: '晴拥' }));
     expect(old).toContain('三分之四侧前方视角（偏转约 30°–40°）');
     expect(old).toContain('沙发下有地毯或与场景相配的地面');
+  });
+
+  it('背景偏向：室内只给建筑空间、户外只给露天场景，轮完这一类之前不重复', () => {
+    for (const id of INDOOR_DIRECTIONS) expect(SCENE_DIRECTIONS.some(d => d.id === id)).toBe(true);
+    for (const pref of ['indoor', 'outdoor'] as const) {
+      const pool = SCENE_DIRECTIONS.filter(d => !DARK_DIRECTIONS.has(d.id) && directionSetting(d) === pref);
+      expect(pool.length).toBeGreaterThanOrEqual(10);
+      const seen: string[] = [];
+      while (seen.length < pool.length - 3) {
+        const c = pickSceneCandidates(seen, 3, Math.random, pref);
+        expect(c.length).toBe(3);
+        for (const d of c) {
+          expect(directionSetting(d)).toBe(pref);
+          expect(seen).not.toContain(d.id);
+        }
+        seen.push(c[0].id);
+      }
+    }
+  });
+
+  it('室内偏向不给草地碎石这类户外地面', () => {
+    for (let i = 0; i < 30; i++) {
+      expect(['native_ground', 'gravel_moss']).not.toContain(pickSceneStaging('u3', [], Math.random, 'indoor').id);
+    }
   });
 
   it('时刻与天气连续 4 次不重复', () => {
