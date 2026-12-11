@@ -2303,7 +2303,7 @@ You MUST adjust the proportions. The side view width MUST be exactly ${Math.roun
             )}
 
             {/* Persistent Action Bar */}
-            <div className="fixed bottom-[6.5rem] px-4 md:px-0 left-0 right-0 z-40 md:sticky md:bottom-0 md:bg-brand-cream/90 md:backdrop-blur-md md:pt-4 flex justify-center md:justify-start gap-4 pointer-events-none md:pointer-events-auto">
+            <div className="fixed bottom-[6.5rem] px-4 md:px-0 left-0 right-0 z-40 md:sticky md:-bottom-10 md:pb-10 md:bg-brand-cream/90 md:backdrop-blur-md md:pt-4 flex justify-center md:justify-start gap-4 pointer-events-none md:pointer-events-auto">
                <button onClick={handleReset} className="w-14 h-14 md:w-auto md:h-auto md:p-5 rounded-2xl bg-white/90 md:bg-white backdrop-blur-md md:backdrop-blur-none border border-brand-taupe text-stone-300 hover:text-red-400 transition-colors shadow-lg md:shadow-sm shrink-0 group pointer-events-auto" title="Reset All"><Trash2 className="w-6 h-6 md:w-6 md:h-6 group-hover:scale-110 transition-transform" /></button>
                {isGenerating ? (
                  <button onClick={() => setIsPaused(!isPaused)} className="flex-1 max-w-[280px] md:max-w-none bg-brand-charcoal text-white rounded-[1.5rem] font-serif font-bold text-[15px] md:text-lg shadow-xl md:shadow-lg flex items-center justify-center gap-3 pointer-events-auto">

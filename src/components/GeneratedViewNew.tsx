@@ -117,23 +117,6 @@ export const GeneratedView: React.FC<GeneratedViewProps> = ({ tasks, isGeneratin
       <div className="h-full flex flex-col bg-white rounded-[3rem] border border-brand-gold/10 shadow-2xl items-center justify-center p-12 text-center select-none relative overflow-hidden">
          <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-brand-gold/5 via-transparent to-transparent pointer-events-none opacity-50"></div>
          
-         {/* Dynamic Ghosting Placeholder */}
-         {expectedFrontPx && (
-             <div className="absolute bottom-1/4 w-full flex flex-col items-center opacity-30 pointer-events-none">
-                 <div 
-                    className="h-32 bg-purple-200/50 border-2 border-dashed border-purple-400 rounded-lg transition-all duration-500 ease-in-out flex items-center justify-center"
-                    style={{ width: `${expectedFrontPx}px` }}
-                 >
-                     <span className="text-purple-600 font-mono text-sm font-bold tracking-widest">
-                         {expectedFrontPx}px
-                     </span>
-                 </div>
-                 <div className="mt-2 text-[10px] text-purple-500 font-bold uppercase tracking-widest">
-                     Expected Front View Width
-                 </div>
-             </div>
-         )}
-
          <div className="w-32 h-32 rounded-full bg-brand-beige mx-auto mb-10 flex items-center justify-center border-2 border-brand-gold/10 shadow-inner group transition-transform duration-700 hover:rotate-12 relative z-10">
             <Sparkles className="w-14 h-14 text-brand-gold/40 transition-colors duration-500 group-hover:text-brand-gold" />
          </div>
@@ -146,6 +129,23 @@ export const GeneratedView: React.FC<GeneratedViewProps> = ({ tasks, isGeneratin
               <p className="font-serif italic text-brand-gold text-lg">"Where Craftsmanship Meets Artificial Intelligence"</p>
            </div>
          </div>
+
+         {/* 预计正面宽度占位：排在文字下面（以前绝对定位在 bottom-1/4，会压住说明文字），宽度不超出卡片 */}
+         {expectedFrontPx && (
+             <div className="mt-10 w-full flex flex-col items-center opacity-30 pointer-events-none relative z-10">
+                 <div
+                    className="h-32 max-w-full bg-purple-200/50 border-2 border-dashed border-purple-400 rounded-lg transition-all duration-500 ease-in-out flex items-center justify-center"
+                    style={{ width: `${expectedFrontPx}px` }}
+                 >
+                     <span className="text-purple-600 font-mono text-sm font-bold tracking-widest">
+                         {expectedFrontPx}px
+                     </span>
+                 </div>
+                 <div className="mt-2 text-[10px] text-purple-500 font-bold uppercase tracking-widest">
+                     Expected Front View Width
+                 </div>
+             </div>
+         )}
       </div>
     );
   }
@@ -485,11 +485,12 @@ const SingleImageView: React.FC<{
                 {task.result ? (
                     <>
                         <div 
-                            className="relative transition-transform duration-75 ease-out origin-center will-change-transform"
+                            className="relative max-w-full transition-transform duration-75 ease-out origin-center will-change-transform"
                             style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${scale})` }}
                         >
-                            <div className="premium-shadow rounded-[2rem] overflow-hidden bg-white p-3 border-8 border-white/50 relative">
-                                <div className="relative inline-block">
+                            {/* 外框按容器宽度收住：以前图片按 65vh 高度算出的宽度比结果区还宽，右侧被裁掉 */}
+                            <div className="premium-shadow rounded-[2rem] overflow-hidden bg-white p-3 border-8 border-white/50 relative max-w-full">
+                                <div className="relative w-fit max-w-full mx-auto">
                                     {imgError || !task.result.imageUrl || task.result.imageUrl === '[StoredInIndexedDB]' ? (
                                         <div className="w-[480px] h-[320px] max-w-full flex flex-col items-center justify-center p-8 text-center bg-stone-50 rounded-2xl border-2 border-dashed border-stone-200">
                                             <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mb-2 shadow-xs">

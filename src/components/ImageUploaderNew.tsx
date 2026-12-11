@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ImageAttachment, MaskRect, MaskStroke } from '../types';
 import { Upload, X, ImageIcon, Undo2, Sparkles, MousePointer2 } from './IconsNew';
 import { ProductChannelMask } from './ProductChannelMaskNew';
@@ -388,8 +389,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
          </div>
       )}
 
-      {/* Mask Editor Modal */}
-      {maskingImageId && (
+      {/* Mask Editor Modal：挂到 body 上。上传区外层有淡入动画（自成叠放层），弹层留在里面会被右侧结果区和底部按钮盖住 */}
+      {maskingImageId && createPortal(
         <ProductChannelMask
           imageUrl={images.find(img => img.id === maskingImageId)?.previewUrl || ''}
           initialRects={images.find(img => img.id === maskingImageId)?.maskRects}
@@ -399,7 +400,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
             handleSaveMask(maskingImageId, cleanBlob, maskBlob, rects, maskDataUrl, maskOverlayUrl, strokes)
           }
           onQuickWhiteBackground={onQuickWhiteBackground}
-        />
+        />,
+        document.body
       )}
 
       <input
@@ -412,8 +414,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         disabled={!isEnabled}
       />
 
-      {/* Full Screen Preview Modal */}
-      {previewUrl && (
+      {/* Full Screen Preview Modal：同上，挂到 body 上，避免被外层叠放层困住 */}
+      {previewUrl && createPortal(
         <div 
           className="fixed inset-0 z-[100] bg-brand-charcoal/95 backdrop-blur-md flex items-center justify-center p-8 animate-fade-in"
           onClick={() => setPreviewUrl(null)}
@@ -430,7 +432,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
             className="max-w-full max-h-full object-contain rounded-3xl shadow-2xl border-4 border-white/10"
             onClick={(e) => e.stopPropagation()}
           />
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
