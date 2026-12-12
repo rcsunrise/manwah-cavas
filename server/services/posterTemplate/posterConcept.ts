@@ -2,7 +2,8 @@ import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
-import { findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
+import { findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, PRODUCT_ANGLE_RULE, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
+import { ProductState, productStatePromptLines } from './productState';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
 import { CatalogCoffeeTable, catalogCandidatesRule, catalogTableHeroRule, CoffeeTableSeries, findCatalogTable } from './coffeeTableCatalog';
@@ -1095,7 +1096,7 @@ export const HERO_PERSON_BODY_RULE =
 export function buildTemplateAHeroPrompt(
   concept: PosterConcept,
   dna?: any,
-  opts: { hasReference?: boolean; detailPhotos?: number } = {}
+  opts: { hasReference?: boolean; detailPhotos?: number; productState?: ProductState | null } = {}
 ): string {
   const side = concept.titleSide === 'right' ? '右' : '左';
   // 旧概念没有 pillows 字段：按 DNA 判断是不是单椅
@@ -1105,8 +1106,8 @@ export function buildTemplateAHeroPrompt(
   const clean = (t: string) => (hasEffects ? stripEffectMentions(t) : t);
   const catalogTable = findCatalogTable(concept.tableStyle);
   const other = concept.titleSide === 'right' ? '左' : '右';
-  // 旧概念没有机位记录：按原来的三分之四侧前方
-  const framing = findSceneFraming(concept.framing) || findSceneFraming('three_quarter')!;
+  // 旧概念没有机位记录：按标准机位（角度一律跟产品图）
+  const framing = findSceneFraming(concept.framing) || findSceneFraming('standard')!;
   const staging = findSceneStaging(concept.staging);
   const dnaLines: string[] = [];
   if (dna?.primaryColor) dnaLines.push(`主色：${dna.primaryColor}`);
@@ -1155,7 +1156,9 @@ ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 
 [构图]
 横幅 16:9，${framing.camera}。
-参考图中的沙发是画面唯一主角，${framing.view}，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 ${framing.width}；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。${staging ? `地面与前景：${staging.brief}。` : '沙发下有地毯或与场景相配的地面，'}${pillows ? '沙发上摆一对同款抱枕。' : '沙发上不放抱枕、靠垫或毯子。'}
+参考图中的沙发是画面唯一主角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 ${framing.width}；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。
+${PRODUCT_ANGLE_RULE}
+${staging ? `地面与前景：${staging.brief}。` : '沙发下有地毯或与场景相配的地面，'}${pillows ? '沙发上摆一对同款抱枕。' : '沙发上不放抱枕、靠垫或毯子。'}
 [抱枕]
 ${pillows ? PILLOW_RULE : NO_PILLOW_RULE}
 [茶几]
@@ -1168,8 +1171,9 @@ ${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透�
 
 [产品一致性，最重要]
 沙发必须与参考图完全一致：造型、扶手、靠背分段与拉点、缝线走向、脚型、面料质感和颜色都不能改。
-面料要和产品图一样真实：纱线颗粒、色点、编织起伏都清楚可见，不要画成平滑的纯色布面或塑料感；颜色不偏色、不发灰、不变深。${concept.functionOpen ? '\n功能位保持和产品图一样的打开状态（脚踏伸出 / 靠背后仰）。' : ''}
-${dnaLines.length ? dnaLines.join('\n') + '\n' : ''}${
+面料要和产品图一样真实：纱线颗粒、色点、编织起伏都清楚可见，不要画成平滑的纯色布面或塑料感；颜色不偏色、不发灰、不变深。
+产品图里所有部件的开合状态原样保持：打开的脚托、后仰的靠背、升起的头枕、掀开的扶手翻板 / 储物盖 / 杯托都照样打开，收起的照样收起。${concept.functionOpen ? '\n功能位保持和产品图一样的打开状态（脚踏伸出 / 靠背后仰）。' : ''}
+${opts.productState ? productStatePromptLines(opts.productState) + '\n' : ''}${dnaLines.length ? dnaLines.join('\n') + '\n' : ''}${
     concept.packaging
       ? `参考图里的产品自带包装膜与品牌标识（${concept.packaging}）：这是产品的一部分，必须原样保留——位置、大小、颜色、图案都和参考图一致，标识按原样画出，不要改字、不要重排字母、不要虚化掉。${packagingLetterRule(concept.packaging)}除此之外的保护膜、贴纸、吊牌仍然去掉。`
       : '参考图里的产品没有包装膜和品牌标识：不要给沙发添加任何包装膜、贴纸、标签、吊牌或 Logo；参考图里若有保护膜、贴纸、吊牌，一律去掉。'
@@ -1214,11 +1218,11 @@ export function buildSingleChairHeroPrompt(
   const composition =
     shot === 'main'
       ? `[构图]
-竖幅 2:3，约 35mm 镜头、机位略低，三分之四侧前方视角。椅子是画面唯一主角，完整入画不裁切，水平居中，宽度约占画面的 70%–80%；椅子顶部在画面高度的 36%–40% 处，底部在 88%–92% 处。
+竖幅 2:3，约 35mm 镜头；椅子的拍摄角度和产品图完全一致（朝向、偏转角度、机位高低都照产品图，不要转成正面、不要镜像）。椅子是画面唯一主角，完整入画不裁切，水平居中，宽度约占画面的 70%–80%；椅子顶部在画面高度的 36%–40% 处，底部在 88%–92% 处。
 画面上方约 35% 是天空、远景或空间的大曲面，明暗均匀、干净，后期要在这里居中排标题，不放植物、灯具和密集的小物件。
-产品图的功能位状态原样保持（产品图是收起的就收起）。画面里不要出现人物。`
+产品图里所有部件的开合状态原样保持：打开的脚托、扶手翻板、侧袋照样打开，收起的就收起。画面里不要出现人物。`
       : `[构图]
-横幅 4:3，三分之四侧前方视角，椅子完整入画、位于画面中部略偏右，宽度约占画面 55%–65%，四周留出场景。
+横幅 4:3，椅子的拍摄角度和这张产品图一致（不要转成正面、不要镜像），椅子完整入画、位于画面中部略偏右，宽度约占画面 55%–65%，四周留出场景。
 这一张和另一张主场景是同一个地方、同一时刻的光线与配色（标为“场景参考”的图就是主场景，空间、地面、远景、光线、色调照着它，换一个机位）。
 椅子保持产品图里的状态（功能位打开 / 脚踏伸出就照样打开）。
 ${person ? `[人物] ${person}。人物比例真实、姿态放松，自然靠在靠背上、双腿放在伸出的脚踏上，表情惬意；人物不要挡住扶手外侧和椅子的整体轮廓。${HERO_PERSON_BODY_RULE}` : '画面里不要出现人物。'}`;

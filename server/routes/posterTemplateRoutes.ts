@@ -22,6 +22,7 @@ import { buildFabricPillowPrompt, FABRIC_SOFA_PROMPT, generateFabricConcept, san
 import { generateTextileConcept, sanitizeTextileConcept } from '../services/posterTemplate/textileConcept';
 import { composeTextilePoster, deriveBackground, resolveTextileLayout, TEXTILE_MAX_SWATCHES, textileLayoutOf, textileMoodAspectFor } from '../services/posterTemplate/textilePoster';
 import { copyFromImage } from '../services/posterTemplate/copyFromImage';
+import { detectProductState } from '../services/posterTemplate/productState';
 import { posterJobMiddleware, posterJobPollHandler } from '../services/posterTemplate/posterJobs';
 import {
   centerSquare,
@@ -228,6 +229,8 @@ router.post('/template-a/hero', async (req: AuthenticatedRequest, res: Response)
     const detailAttachments = attachmentBufs.filter((b, i): b is Buffer => Boolean(b) && (roles[i] === 'detail' || roles[i] === 'product')).slice(0, 2);
     const product = await loadImage(productImage, '产品图');
     const productJpeg = await sharp(product, { failOn: 'none' }).rotate().resize(1536, 1536, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    // 产品图的拍摄角度和打开的部件（扶手翻板、杯托、脚托……）单独看一遍，和下面读图并行；失败就按原提示词
+    const productStateTask = detectProductState(productJpeg, userIdOf(req));
     // 参考图作为第二张图交给生图模型，只参考场景、光线、配色与氛围
     let referenceJpeg: Buffer | undefined;
     if (referenceImage) {
@@ -244,9 +247,12 @@ router.post('/template-a/hero', async (req: AuthenticatedRequest, res: Response)
         console.warn(`[PosterTemplate] 茶几素材「${catalogTable.name}」读取失败，按文字描述出图:`, err?.message || err);
       }
     }
+    const productState = await productStateTask;
+    if (productState) console.log(`[PosterTemplate] 产品图状态「${concept.name}」：${productState.angle}${productState.openParts.length ? '；打开：' + productState.openParts.join('；') : ''}`);
     const prompt = buildTemplateAHeroPrompt(concept, dna, {
       hasReference: Boolean(referenceJpeg) || sceneAttachments.length > 0,
-      detailPhotos: detailAttachments.length
+      detailPhotos: detailAttachments.length,
+      productState
     });
     const requestedModel = typeof model === 'string' && model.trim() ? model.trim() : DEFAULT_HERO_MODEL;
     const heroRequest = (m: string) => requestGatewayImage({

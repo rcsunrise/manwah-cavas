@@ -405,10 +405,10 @@ export function pickSceneCandidates(usedIds: string[], n = 3, random: () => numb
 
   const out: SceneDirection[] = [];
   const families = new Set<SceneFamily>();
-  const tryAdd = (filter: (d: SceneDirection) => boolean) => {
+  const tryAdd = (filter: (d: SceneDirection) => boolean, sameFamilyOk = false) => {
     for (const d of shuffled) {
       if (out.length >= n) return;
-      if (out.includes(d) || families.has(d.family) || !filter(d)) continue;
+      if (out.includes(d) || (!sameFamilyOk && families.has(d.family)) || !filter(d)) continue;
       out.push(d);
       families.add(d.family);
     }
@@ -419,6 +419,8 @@ export function pickSceneCandidates(usedIds: string[], n = 3, random: () => numb
   // 2) 放宽类别：仍然只要没用过的
   tryAdd(d => !used.has(d.id) && !COMMON_DIRECTIONS.has(d.id));
   tryAdd(d => !used.has(d.id));
+  // 没用过的只剩同一类别的几个（室内库里园林、中庭各有好几个）：宁可同类，也不给用过的
+  tryAdd(d => !used.has(d.id), true);
   // 3) 整个库都用过了：从最早用过的一半里挑，最近用过的一半不给
   const recentHalf = new Set(usedIds.filter(id => pool.some(d => d.id === id)).slice(-Math.ceil(pool.length / 2)));
   tryAdd(d => !recentHalf.has(d.id));
@@ -541,27 +543,36 @@ export function pickSceneStaging(userId: string, alsoUsed: string[] = [], random
  * 机位与构图：以前固定“三分之四侧前方、广角低机位、沙发宽 50%–58%”，18 张图沙发的位置、大小、角度都一样。
  * 几种机位都守住排版要的约束：沙发顶部不高于 42%、底边在 72%–80%、标题那一侧上方留空（templateA 按 productBox 避让）；
  * 沙发宽度不低于 44%，细节裁切才有足够像素。
+ * 12-11 起只轮换镜头焦段、远近和沙发大小，**不改沙发的拍摄角度**：角度一律跟产品图（PRODUCT_ANGLE_RULE）。
+ * 以前有“接近正面”“侧前方 40°–50°”两种机位，会把 45° 拍的产品图改成正面图（弧庭）。
  */
 export interface SceneFraming {
   id: string;
-  /** 镜头与机位 */
+  /** 镜头焦段与远近（不含俯仰和偏转：角度跟产品图） */
   camera: string;
-  /** 沙发视角 */
-  view: string;
   /** 沙发宽度占画面的比例 */
   width: string;
 }
 
+/** 沙发角度跟产品图：所有机位共用 */
+export const PRODUCT_ANGLE_RULE =
+  '沙发的拍摄角度必须和产品图完全一致：沙发正面朝向哪边、水平偏转多少度、机位高低（俯仰）都照产品图——产品图是约 45° 的三分之四侧面就画同样的三分之四侧面，产品图里看得见哪一侧的扶手和侧面就画哪一侧；不要转成正面图，不要换成另一侧，不要左右镜像。场景、地面和远景的透视按这个角度来配合沙发。';
+
 export const SCENE_FRAMINGS: SceneFraming[] = [
-  { id: 'three_quarter', camera: '广角镜头（约 24–28mm）、机位略低，空间显得开阔高大', view: '三分之四侧前方视角（偏转约 30°–40°）', width: '50%–58%' },
-  { id: 'near_front', camera: '约 35mm 镜头、机位与坐面差不多高，画面平稳端正', view: '接近正面的视角（只偏转约 10°–15°），沙发正面完整展开，构图稳重对称', width: '52%–60%' },
-  { id: 'wide_env', camera: '约 28mm 镜头、机位退远一些，前景多留一段地面和道具，环境感更强', view: '三分之四侧前方视角（偏转约 25°–35°）', width: '44%–50%' },
-  { id: 'eye_level_tele', camera: '约 50mm 镜头、平视机位，透视压缩，远景显得更大、更贴近沙发', view: '三分之四侧前方视角（偏转约 20°–30°）', width: '48%–56%' },
-  { id: 'deep_angle', camera: '广角镜头（约 24mm）、机位略低', view: '侧前方较大的角度（偏转约 40°–50°），沙发斜向往远处延伸，扶手和侧面轮廓更立体', width: '48%–56%' }
+  { id: 'standard', camera: '约 28mm 镜头，正常距离，空间显得开阔', width: '50%–58%' },
+  { id: 'close', camera: '约 35mm 镜头，机位稍近，沙发更饱满、细节更清楚', width: '54%–60%' },
+  { id: 'wide_env', camera: '约 28mm 镜头、机位退远一些，前景多留一段地面和道具，环境感更强', width: '44%–50%' },
+  { id: 'tele', camera: '约 50mm 镜头，透视压缩，远景显得更大、更贴近沙发', width: '48%–56%' },
+  { id: 'airy', camera: '广角镜头（约 24mm），四周留出更多天空与远景', width: '46%–54%' }
 ];
 
+/** 旧概念 / 画布记录里的机位 id */
+const FRAMING_ALIAS: Record<string, string> = { three_quarter: 'standard', near_front: 'close', eye_level_tele: 'tele', deep_angle: 'airy' };
+
 export function findSceneFraming(id: unknown): SceneFraming | undefined {
-  return typeof id === 'string' ? SCENE_FRAMINGS.find(s => s.id === id) : undefined;
+  if (typeof id !== 'string') return undefined;
+  const key = FRAMING_ALIAS[id] || id;
+  return SCENE_FRAMINGS.find(s => s.id === key);
 }
 
 /** 选一个这位用户最近 3 次没用过的机位，并记下 */

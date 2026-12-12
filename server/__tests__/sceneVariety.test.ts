@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { lastJsonObject, parseProductState } from '../services/posterTemplate/productState';
 import {
+  PRODUCT_ANGLE_RULE,
+  SCENE_FRAMINGS,
   DARK_DIRECTIONS,
   directionSetting,
   INDOOR_DIRECTIONS,
@@ -77,13 +80,26 @@ describe('场景丰富度', () => {
     expect(chars).toEqual(expect.arrayContaining(['序', '花', '书', '岩', '映']));
   });
 
-  it('主场景按记下的机位和地面写构图，旧概念仍是三分之四侧前方', () => {
+  it('主场景按记下的机位和地面写构图，角度一律跟产品图（旧机位 id 也认）', () => {
     const p = buildTemplateAHeroPrompt(sanitizeConcept({ name: '晴拥', framing: 'near_front', staging: 'water_edge' }));
-    expect(p).toContain('接近正面的视角');
+    expect(p).toContain('约 35mm 镜头，机位稍近');
     expect(p).toContain('浅水面或倒影池');
+    expect(p).toContain(PRODUCT_ANGLE_RULE);
+    expect(p).not.toMatch(/接近正面|偏转约 40°–50°/);
+    for (const f of SCENE_FRAMINGS) expect(f.camera).not.toMatch(/正面|偏转|侧前方/);
     const old = buildTemplateAHeroPrompt(sanitizeConcept({ name: '晴拥' }));
-    expect(old).toContain('三分之四侧前方视角（偏转约 30°–40°）');
+    expect(old).toContain(PRODUCT_ANGLE_RULE);
     expect(old).toContain('沙发下有地毯或与场景相配的地面');
+  });
+
+  it('产品图识别出的角度和打开部件写进主场景提示词', () => {
+    const state = parseProductState(lastJsonObject('描述……\n{"angle":"沙发朝右前方，约 45° 三分之四侧面，看得见左侧扶手外侧面","openParts":["左侧扶手外侧的翻板向外张开，露出杯托","无"]}'));
+    expect(state?.openParts).toEqual(['左侧扶手外侧的翻板向外张开，露出杯托']);
+    const p = buildTemplateAHeroPrompt(sanitizeConcept({ name: '弧庭' }), undefined, { productState: state });
+    expect(p).toContain('[产品图拍摄角度] 沙发朝右前方，约 45°');
+    expect(p).toContain('1. 左侧扶手外侧的翻板向外张开，露出杯托');
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '弧庭' }))).not.toContain('[产品图里打开的部件');
+    expect(parseProductState(lastJsonObject('看不清'))).toBeNull();
   });
 
   it('背景偏向：室内只给建筑空间、户外只给露天场景，轮完这一类之前不重复', () => {
