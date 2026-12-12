@@ -517,15 +517,33 @@ async function versionBelongsToConversation(
   parentField?: string,
   parentTable?: string
 ): Promise<boolean> {
-  const { data, error } = await supabaseAdmin.from(table).select('*').eq('id', id).maybeSingle();
-  if (error || !data) return false;
+  // 读库出错（Supabase 常见 ECONNRESET / 超时）时放行：以前当成“不属于本画布”直接拒收，用户这句话连存都没存，
+  // 之后点重试只会报“只能重试最后一条失败回复”（12-12 画布上同时改几张图时反复出现）。只有确实查到不属于才拒收。
+  const lookupFailed = (err: any) => {
+    console.warn(`[AgentConversation] 上下文校验读 ${table} 失败，放行：`, err?.message || err);
+    return true;
+  };
+  let data: any;
+  try {
+    const r = await supabaseAdmin.from(table).select('*').eq('id', id).maybeSingle();
+    if (r.error) return lookupFailed(r.error);
+    data = r.data;
+  } catch (err) {
+    return lookupFailed(err);
+  }
+  if (!data) return false;
   let ownerRecord: any = data;
   if (parentField && parentTable) {
     const parentId = data[parentField];
     if (!parentId) return false;
-    const parentResult = await supabaseAdmin.from(parentTable).select('*').eq('id', parentId).maybeSingle();
-    if (parentResult.error || !parentResult.data) return false;
-    ownerRecord = parentResult.data;
+    try {
+      const parentResult = await supabaseAdmin.from(parentTable).select('*').eq('id', parentId).maybeSingle();
+      if (parentResult.error) return lookupFailed(parentResult.error);
+      if (!parentResult.data) return false;
+      ownerRecord = parentResult.data;
+    } catch (err) {
+      return lookupFailed(err);
+    }
   }
   return ownerRecord.project_id === conv.project_id
     && ownerRecord.canvas_id === conv.canvas_id
@@ -1215,6 +1233,7 @@ router.post('/conversations/:conversationId/messages', async (req: Authenticated
     : context_snapshot;
   const ctxCheck = await validateContextSnapshot(snapshotForCheck, conv);
   if (!ctxCheck.valid) {
+    console.warn(`[AgentConversation] 拒收消息（会话 ${conversationId}）：${ctxCheck.reason || 'Invalid context snapshot'}`);
     return res.status(400).json({
       success: false,
       error: { message: ctxCheck.reason || 'Invalid context snapshot', code: 'INVALID_AGENT_CONTEXT' }
@@ -1483,7 +1502,11 @@ router.post('/conversations/:conversationId/retry', async (req: AuthenticatedReq
     });
   }
 
-  const lastMsg = messages[messages.length - 1];
+  // 海报 / 改图完成后会往对话末尾追加通知（assistant、没有 parent_message_id）：并发出图时它们常排在失败回复后面，
+  // 跳过它们再找最后一条，否则失败回复永远“不是最后一条”，重试必被拒
+  let lastIdx = messages.length - 1;
+  while (lastIdx > 0 && messages[lastIdx].role === 'assistant' && !messages[lastIdx].parent_message_id && messages[lastIdx].status !== 'failed') lastIdx--;
+  const lastMsg = messages[lastIdx];
   if (lastMsg.role !== 'assistant' || lastMsg.status !== 'failed' || !lastMsg.parent_message_id) {
     return res.status(400).json({
       success: false,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { lastJsonObject, parseProductState } from '../services/posterTemplate/productState';
+import { lastJsonObject, parseProductState, pillowSeatLine, tableSpotLine } from '../services/posterTemplate/productState';
 import {
   PRODUCT_ANGLE_RULE,
   SCENE_FRAMINGS,
@@ -100,6 +100,35 @@ describe('场景丰富度', () => {
     expect(p).toContain('1. 左侧扶手外侧的翻板向外张开，露出杯托');
     expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '弧庭' }))).not.toContain('[产品图里打开的部件');
     expect(parseProductState(lastJsonObject('看不清'))).toBeNull();
+  });
+
+  it('茶几按座位数和伸出的脚托写成画面里的具体位置', () => {
+    const state = parseProductState({ angle: '沙发朝右前方', openParts: ['第 1 座脚托伸出'], facing: 'right', seats: 3, openSeats: [1] });
+    expect(state).toMatchObject({ facing: 'right', seats: 3, openSeats: [1] });
+    const line = tableSpotLine(state);
+    expect(line).toContain('茶几放在从左数第 2–3 个座位的正前方');
+    expect(line).toContain('略偏右');
+    const p = buildTemplateAHeroPrompt(sanitizeConcept({ name: '展晴' }), undefined, { productState: state });
+    expect(p).toContain('[茶几在画面里的具体位置]');
+    // 单椅、座位数不明时不写
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '展晴', singleSeat: true }), undefined, { productState: state })).not.toContain('[茶几在画面里的具体位置]');
+    expect(tableSpotLine(parseProductState({ angle: '正面', openParts: [] }))).toBe('');
+    expect(tableSpotLine(parseProductState({ angle: '正面', openParts: [], seats: 4, openSeats: [1, 4] }))).toContain('第 2–3 个座位');
+  });
+
+  it('功能位打开或有人物只放 1 个抱枕，放在离打开座位最远的一端；都没有时仍是一对', () => {
+    const state = parseProductState({ angle: '朝左前方', openParts: [], facing: 'left', seats: 3, openSeats: [3] });
+    const p = buildTemplateAHeroPrompt(sanitizeConcept({ name: '岩序', functionOpen: true, person: '一位模特半躺在右侧功能位', props: '沙发上放一对米白底雾蓝几何线纹抱枕' }), undefined, { productState: state });
+    expect(p).toContain('沙发上只放 1 个抱枕');
+    expect(p).toContain('放在从左数第 1 个座位（最左端那个座位');
+    expect(p).toContain('人物身边、身后、腿上也不放');
+    expect(p).toContain('沙发上放一个米白底雾蓝几何线纹抱枕');
+    expect(p).not.toContain('一对同款抱枕');
+    // 只开了脚托、没有识别结果时按“离打开的功能位最远的一端”写
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '岩序', functionOpen: true }))).toContain('离打开的功能位最远的那一端座位');
+    // 脚托没打开、没有人物：照旧一对
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '岩序' }))).toContain('沙发上摆一对同款抱枕');
+    expect(pillowSeatLine(parseProductState({ angle: 'x', openParts: [], seats: 3, openSeats: [1] }))).toContain('第 3 个座位');
   });
 
   it('背景偏向：室内只给建筑空间、户外只给露天场景，轮完这一类之前不重复', () => {

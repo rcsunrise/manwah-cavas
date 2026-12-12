@@ -3703,7 +3703,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                     {msg.status === 'failed' && (
                       <div className="mt-2 pt-1.5 border-t border-rose-200/60 flex items-center justify-between">
                         <span className="text-rose-600 font-bold text-[10px]">发送中断 ({msg.error_code || 'ERROR'})</span>
-                        {onRetryMessage && (
+                        {/* 重试的是对话里最近一条失败回复：只在最后一张失败卡片上给按钮，旧卡片点了只会报错并多出一张失败卡片 */}
+                        {onRetryMessage && index === messages.map(m => m.status).lastIndexOf('failed') && !messages.slice(index + 1).some(m => m.sender === 'user') && (
                           <button
                             type="button"
                             onClick={onRetryMessage}

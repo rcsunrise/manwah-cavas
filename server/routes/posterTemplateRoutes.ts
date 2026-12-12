@@ -248,7 +248,7 @@ router.post('/template-a/hero', async (req: AuthenticatedRequest, res: Response)
       }
     }
     const productState = await productStateTask;
-    if (productState) console.log(`[PosterTemplate] 产品图状态「${concept.name}」：${productState.angle}${productState.openParts.length ? '；打开：' + productState.openParts.join('；') : ''}`);
+    if (productState) console.log(`[PosterTemplate] 产品图状态「${concept.name}」：${productState.angle}${productState.openParts.length ? '；打开：' + productState.openParts.join('；') : ''}；${productState.facing || '?'} ${productState.seats || '?'} 座，脚托 ${productState.openSeats?.join('、') || '无'}`);
     const prompt = buildTemplateAHeroPrompt(concept, dna, {
       hasReference: Boolean(referenceJpeg) || sceneAttachments.length > 0,
       detailPhotos: detailAttachments.length,

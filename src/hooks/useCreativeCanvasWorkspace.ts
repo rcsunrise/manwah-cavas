@@ -1181,6 +1181,8 @@ export function useCreativeCanvasWorkspace(
 
   const handleRetryMessage = useCallback(async () => {
     if (!currentConversation || isStreaming) return;
+    // 原消息可能根本没存进服务端（发送时上下文校验被拒、网络断开）：服务端没有可重试的失败回复时，改为把这句话重新发一次
+    const lastUserText = [...messages].reverse().find(m => m.sender === 'user')?.text || '';
 
     setIsStreaming(true);
     setStreamError(null);
@@ -1230,6 +1232,11 @@ export function useCreativeCanvasWorkspace(
       },
       onError: async (err) => {
         setIsStreaming(false);
+        if (!accumulatedText && lastUserText.trim() && /Only the latest failed|No messages to retry/.test(err.message || '')) {
+          setMessages(prev => prev.filter(m => m.id !== assistantMsgId));
+          await handleSendMessageStream(lastUserText);
+          return;
+        }
         // 会话不属于当前账号（换账号后页面没刷新）：换成当前账号的新会话，请用户重发
         const staleConv = err.code === 'CONVERSATION_FORBIDDEN' || err.code === 'CONVERSATION_NOT_FOUND';
         let staleText = '原会话属于之前登录的账号，已为当前账号新开会话，请重新发送刚才的消息。';
@@ -1261,7 +1268,7 @@ export function useCreativeCanvasWorkspace(
         }));
       }
     });
-  }, [currentConversation, isStreaming, workspaceIdParam]);
+  }, [currentConversation, isStreaming, workspaceIdParam, messages, handleSendMessageStream]);
 
   const handleCreateNewConversation = useCallback(async () => {
     const targetProjectId = activeProjectRef.current?.id || workspaceIdParam || 'latest';

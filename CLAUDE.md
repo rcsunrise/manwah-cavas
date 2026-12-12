@@ -17,6 +17,7 @@
 - 场景方向库 sceneDirections.ts（12-10 扩到 15 个类别：加园林庭院 / 挑高大空间 / 海岸小镇 / 田园 / 热带）：**整个库轮完之前用过的方向不再给**（用户要求不重复出现）：避开整张画布所有产品出过的（前端传 canvasUsed，存在画布里、重启不丢）+ 该用户近期（进程内存）+ 同批并发占住的类别；时刻 SCENE_TIMES、地面与前景 SCENE_STAGINGS、机位 SCENE_FRAMINGS 每次轮换，后两者存进 concept.staging / framing 给出图的 [构图]（旧 id 由 FRAMING_ALIAS 映射）。**机位只换焦段、远近和沙发大小，不换角度**：角度一律跟产品图（PRODUCT_ANGLE_RULE；12-11 以前的“接近正面”机位把 45° 产品图改成了正面）；命名列出最近 12 个名字用过的字让模型换字（overusedNameChars）。只有要求里说了场景（hintNamesScene）或有参考图才不给候选——以前任何要求都会关掉轮换，模型就回到竹林、薰衣草、湖景。namesCollide 防撞名（同字集合算撞）。
 - 背景偏向：产品节点（和手机端产品栏）“背景偏向”不限 / 室内建筑 / 户外（node data.scenePreference，/concept 传 scenePreference）。室内 = INDOOR_DIRECTIONS 的 11 个建筑空间方向，其余都算户外；选了就只在这一类里轮换（同样轮完才重复），构思提示词加 SCENE_PREFERENCE_BRIEF，室内不给草地碎石地面。要求里写了场景或有参考图时不管偏向。
 - 产品图状态识别（productState.ts）：/template-a/hero 出图前用视觉模型（sol → astra）单独看一遍产品图的拍摄角度和打开的部件（脚托、靠背、头枕、扶手翻板 / 杯托 / 储物盖、小桌板），和读图并行，写进提示词的 [产品图拍摄角度] / [产品图里打开的部件]；失败就按原提示词。构思里的 functionOpen 只是布尔值，扶手翻板这类小部件常漏（12-11 黑色电动沙发）。
+- 抱枕数量：多座沙发脚托没打开、没有人物 → 一对；功能位打开（concept.functionOpen / 识别出 openSeats）或有人物 → 只放 1 个，放在离打开座位最远的那一端（singlePillowRule + pillowSeatLine），构思里的“一对抱枕”出图前改成“一个”（toSinglePillow）。“加入人物（功能位）”按钮有时被智能体改成整张重做海报，所以主场景也要守这条（12-12 岩序）。茶几位置同理按识别结果写成“第几座正前方”（tableSpotLine）。
 - 包装膜英文字样（如 CHEERS）在主场景提示词里逐字母拼出（packagingLetterRule），否则常画成“C EERS”。
 - 前端：useCreativeCanvasWorkspace.ts 的 handleGenerateTemplatePoster / handleAddProductNode；按产品节点加锁，多产品可并发。只有主产品节点（img-node-1 / product-image-node-1）带 DNA 和企划，其他产品以图片为准。
 - 对话框附件“加为新产品”，一次最多 4 张。
@@ -54,6 +55,10 @@
 - 4/3 海报整图修改时底部细节栏原样贴回（bottomStripToKeep / keepBottomStrip），要求里提到细节格、底部、小图时才放开。
 - 换细节格（swap-details）只改文案时，没换实拍的格子按 detailImageRects 从现有海报原样取回，不从主场景重裁。
 - 改字前先按原文定位海报（src/utils/posterTextLocate.ts）：细节格文字自动改走 template_details；找不到就请用户 @，不默认改最新一张。画布摘要列全画布海报（不只当前对话）。整图问手几乎必漏，别改回去。
+
+## 对话发送与重试（agentConversationRoutes.ts）
+- 发消息前 validateContextSnapshot 会读库核对 DNA / 素材版本属于本画布：读库出错时放行（以前当成不属于直接拒收，消息不入库，同时改图时常见），确实不属于才拒收并打日志“拒收消息”。
+- 重试：服务端跳过排在失败回复后面的海报 / 改图完成通知（assistant 且没有 parent_message_id）；前端只在最后一张、后面没有用户消息的失败卡片上显示“重试”，服务端没有可重试记录时把原话重新发一次。
 
 ## 已知问题
 - Supabase 网络常 ECONNRESET，上传/读取会卡，重试即可。

@@ -3,7 +3,7 @@ import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
 import { findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, PRODUCT_ANGLE_RULE, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
-import { ProductState, productStatePromptLines } from './productState';
+import { pillowSeatLine, ProductState, productStatePromptLines, tableSpotLine } from './productState';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
 import { CatalogCoffeeTable, catalogCandidatesRule, catalogTableHeroRule, CoffeeTableSeries, findCatalogTable } from './coffeeTableCatalog';
@@ -72,6 +72,24 @@ export function sanitizeFunctionEffects(raw: unknown): FunctionEffect[] {
     if (out.length >= MAX_FUNCTION_EFFECTS) break;
   }
   return out;
+}
+
+/**
+ * 功能位打开或画面里有人物时只放 1 个抱枕，放在离打开座位 / 人物最远的那一端（12-12 岩序：人物半躺在右侧功能位，
+ * 主场景提示词仍要“一对抱枕”，一个抱枕就落在了人物旁边的座位上）。脚托没打开、没有人物时照旧一对。
+ */
+export function singlePillowRule(seatLine: string, hasPerson: boolean): string {
+  const where = seatLine || (hasPerson ? '离人物最远的那一端座位靠扶手的一侧' : '离打开的功能位最远的那一端座位靠扶手的一侧');
+  return (
+    `整张沙发只放 1 个带图案的抱枕，放在${where}。` +
+    '脚托伸出的那个座位、和它相邻的座位、它那一侧的扶手上都不放抱枕' + (hasPerson ? '，人物身边、身后、腿上也不放' : '') + '；不要放第二个抱枕、靠垫或毯子。' +
+    '抱枕颜色必须和沙发面料明显区分开（不要和沙发同色系、同明度），用和场景配色呼应的点缀色或对比色，图案清晰（几何、线条、植物纹等）。'
+  );
+}
+
+/** 场景 / 道具里写的“一对抱枕”改成“一个”，保留颜色和图案描述 */
+export function toSinglePillow(text: string): string {
+  return String(text || '').replace(/(一对|两个|两只|一双|2 ?个)(同款)?([^，。；,;]{0,24}?(抱枕|靠枕|靠垫))/g, '一个$3');
 }
 
 /** 单椅（单人沙发、功能单椅、休闲椅）默认不放抱枕：座位本来就小，加抱枕会挡住造型、改变产品原样 */
@@ -1102,6 +1120,9 @@ export function buildTemplateAHeroPrompt(
   // 旧概念没有 pillows 字段：按 DNA 判断是不是单椅
   const singleSeat = Boolean(concept.singleSeat || isSingleSeatDna(dna));
   const pillows = concept.pillows ?? !singleSeat;
+  // 功能位打开（脚托伸出）或有人物：只放 1 个抱枕，放在远离打开座位的一端
+  const onePillow = pillows && Boolean(concept.functionOpen || concept.person || opts.productState?.openSeats?.length);
+  const pillowText = (t: string) => (!pillows ? stripPillowMentions(t) : onePillow ? toSinglePillow(t) : t);
   const hasEffects = Boolean(concept.functionEffects?.length);
   const clean = (t: string) => (hasEffects ? stripEffectMentions(t) : t);
   const catalogTable = findCatalogTable(concept.tableStyle);
@@ -1125,7 +1146,7 @@ export function buildTemplateAHeroPrompt(
     concept.vista ? `远景：${concept.vista}` : '',
     concept.palette ? `配色：${concept.palette}` : '',
     concept.lighting ? `光线：${concept.lighting}` : '',
-    concept.props ? `道具：${stripTableOffset(clean(pillows ? concept.props : stripPillowMentions(concept.props)))}` : ''
+    concept.props ? `道具：${stripTableOffset(clean(pillowText(concept.props)))}` : ''
   ].filter(Boolean);
 
   return `高端家具品牌商业海报的主场景摄影，主题「${concept.name}」：${concept.idea}
@@ -1146,7 +1167,7 @@ ${
 `
       : ''
   }[场景]
-${stripTableOffset(clean(pillows ? concept.scene : stripPillowMentions(concept.scene)))}
+${stripTableOffset(clean(pillowText(concept.scene)))}
 ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 [背景是这张图的重点]
 这是一张开阔的大场景海报：背景不能是一面平墙、封闭的室内房间或普通客厅。标志性主体（建筑结构或自然地貌）要大、要占据画面上半部，并向远处延伸出纵深；一直能看到地平线或天空。
@@ -1158,12 +1179,12 @@ ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
 横幅 16:9，${framing.camera}。
 参考图中的沙发是画面唯一主角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 ${framing.width}；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。
 ${PRODUCT_ANGLE_RULE}
-${staging ? `地面与前景：${staging.brief}。` : '沙发下有地毯或与场景相配的地面，'}${pillows ? '沙发上摆一对同款抱枕。' : '沙发上不放抱枕、靠垫或毯子。'}
+${staging ? `地面与前景：${staging.brief}。` : '沙发下有地毯或与场景相配的地面，'}${!pillows ? '沙发上不放抱枕、靠垫或毯子。' : onePillow ? '沙发上只放 1 个抱枕。' : '沙发上摆一对同款抱枕。'}
 [抱枕]
-${pillows ? PILLOW_RULE : NO_PILLOW_RULE}
+${!pillows ? NO_PILLOW_RULE : onePillow ? singlePillowRule(pillowSeatLine(opts.productState), Boolean(concept.person)) : PILLOW_RULE}
 [茶几]
 ${catalogTable ? catalogTableHeroRule(catalogTable, singleSeat) : coffeeTableRule(findCoffeeTableStyle(concept.tableStyle), tablePlacement(singleSeat))}
-茶几的位置以这里的摆放规则为准，上面场景描述里关于茶几位置的说法不算数。
+${!singleSeat && tableSpotLine(opts.productState) ? tableSpotLine(opts.productState) + '\n' : ''}茶几的位置以这里的摆放规则为准，上面场景描述里关于茶几位置的说法不算数。
 茶几上的花器、绿植要低矮，放在茶几远离扶手的一侧；画面里任何花瓶、绿植、枝叶都不能挡在沙发两侧扶手前面，两只扶手要完整露出。
 ${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透视窗、按摩球、热浪、波纹、箭头、图标会在后期用矢量图形叠加：画面里一律不要画这些，也不要把沙发画成剖面或半透明；沙发外观、靠背、座位和脚踏的形状与产品图完全一致。\n' : ''}${concept.person ? `[人物] ${clean(concept.person)}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。${HERO_PERSON_BODY_RULE}` : '画面里不要出现人物。'}
 画面${side}上方（约画面宽度 40%、高度 40% 的区域）后期要排版标题：这里是天空、远景或结构的大曲面，明暗均匀，不放植物、树枝、灯具、密集的小物件和强高光点（植物只能放在画面另一侧或前景角落）；但不要画成一面空墙。
