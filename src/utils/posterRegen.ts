@@ -101,6 +101,14 @@ export function posterRegenOptions(tp: any): PosterRegenOption[] {
   return [];
 }
 
+/** 换茶几的提示词：发出去后服务端按“贵族 / 绅士 / 美居 / 随机”换茶几（server/services/posterTemplate/tableSwap.ts） */
+export const TABLE_SWAP_TAGS: PosterPromptTag[] = [
+  { label: '换贵族茶几', text: '调整这张画面：茶几换成贵族系列的茶几，其他内容都不变' },
+  { label: '换绅士茶几', text: '调整这张画面：茶几换成绅士系列的茶几，其他内容都不变' },
+  { label: '换美居茶几', text: '调整这张画面：茶几换成美居系列的茶几，其他内容都不变' },
+  { label: '随机换茶几', text: '调整这张画面：茶几随机换一款新的，其他内容都不变' }
+];
+
 export interface PosterPromptTag {
   label: string;
   /** 点了填进输入框的提示词（用户可以接着改再发送） */
@@ -128,6 +136,8 @@ export function posterPromptTags(tp: any): PosterPromptTag[] {
   tags.push(
     { label: '画面更明亮', text: '调整这张画面：整体提亮，用白天的明亮光线照亮沙发，让产品更清晰、更突出' },
     { label: '茶几靠近沙发', text: '调整这张画面：茶几移到沙发正前方约一臂距离，换成简洁的展厅常规款茶几' },
+    // 换茶几：系列款从茶几素材库里按沙发挑真实商品，随机款换一种 AI 画的款式；只换茶几，其他内容不变
+    ...TABLE_SWAP_TAGS,
     concept.pillows === false
       ? { label: '加个抱枕', text: '调整这张画面：在单椅上加一个抱枕（写明图案和颜色），颜色要和沙发面料明显区分，不要挡住扶手和靠背造型' }
       : { label: '换抱枕图案', text: '调整这张画面：沙发上两个相同的抱枕换成（写明图案和颜色）' },

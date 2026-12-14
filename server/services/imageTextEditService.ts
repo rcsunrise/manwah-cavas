@@ -10,6 +10,7 @@ import { VideoSourceImageResolver } from './video/videoSourceImageResolver';
 import { persistAssetToDisk } from '../routes/canvasRoutes';
 import { internalGatewayHeaders } from '../middleware/apiGuard';
 import { chatCompletionText } from './posterTemplate/chatFallback';
+import { parseTableSwap, planTableSwap } from './posterTemplate/tableSwap';
 
 const EDIT_MODELS = ['gpt-image-2.5-sunburst-c', 'gemini-nano-banana-2.1-preview'];
 /** 按要求整体修改画面：默认 GPT 2.6 Flare（产品保真、出图快），失败时回落 Nano Banana 2.1 */
@@ -243,7 +244,7 @@ export function closestAspectRatio(W: number, H: number): string {
   return best;
 }
 
-async function callImageEdit(params: { model: string; prompt: string; image: Buffer; mask?: Buffer; userId: string; aspectRatio: string; timeoutMs?: number }): Promise<Buffer> {
+async function callImageEdit(params: { model: string; prompt: string; image: Buffer; mask?: Buffer; userId: string; aspectRatio: string; timeoutMs?: number; extraImages?: Array<{ data: Buffer; role: string }> }): Promise<Buffer> {
   const gatewayUrl = `http://127.0.0.1:${process.env.PORT || 3000}/api/gateway/generate-image`;
   const res = await fetch(gatewayUrl, {
     method: 'POST',
@@ -254,7 +255,10 @@ async function callImageEdit(params: { model: string; prompt: string; image: Buf
       generationIntent: 'image_edit',
       aspectRatio: params.aspectRatio,
       resolution: '2K',
-      images: [{ data: `data:image/png;base64,${params.image.toString('base64')}`, role: 'composition_reference' }],
+      images: [
+        { data: `data:image/png;base64,${params.image.toString('base64')}`, role: 'composition_reference' },
+        ...(params.extraImages || []).map(x => ({ data: `data:image/jpeg;base64,${x.data.toString('base64')}`, role: x.role }))
+      ],
       ...(params.mask ? { mask: { data: params.mask.toString('base64'), mimeType: 'image/png' } } : {}),
       userUuid: params.userId,
       userId: params.userId
@@ -549,6 +553,8 @@ export interface ImageInstructionEditResult {
   attempts: number;
   /** 涉及人物的修改：出图后视觉复核的结果 */
   personReview?: PersonReviewOutcome;
+  /** 换茶几：换成的这一款（tableStyle 写回海报概念） */
+  table?: { tableStyle: string; label: string };
 }
 
 export interface PersonReviewOutcome {
@@ -801,7 +807,7 @@ export async function keepBottomStrip(edited: Buffer, original: Buffer, ratio?: 
  * 涉及人物时追加抱枕 / 坐位置 / 人体规则，出图后用视觉模型复核，结果放在 personReview 里。
  * fixIssues：上一次复核发现的问题（前端自动重出时带上），写进提示词要求这次改正。
  */
-export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string; fixIssues?: string[]; keepBottomRatio?: number }): Promise<ImageInstructionEditResult> {
+export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string; fixIssues?: string[]; keepBottomRatio?: number; currentTableStyle?: string }): Promise<ImageInstructionEditResult> {
   const fix = (Array.isArray(input.fixIssues) ? input.fixIssues : [])
     .map(s => String(s || '').trim().slice(0, 40))
     .filter(Boolean)
@@ -818,10 +824,15 @@ export async function editImageByInstruction(input: { imageUrl: string; instruct
   // 人物要坐功能位：先看原图里到底是哪个座位的脚托伸出，写成明确位置。只说“打开的功能位”时改图模型常坐错座位、另开一个脚托
   const openSeat = withPerson && wantsFunctionSeat(instruction) ? await locateOpenSeat(base, userId) : null;
   if (openSeat) console.info(`[ImageInstructionEdit] 功能位：共 ${openSeat.seats} 座，伸出的是第 ${openSeat.open.join('、')} 座`);
+  // 换茶几（贵族 / 绅士 / 美居系列或随机）：先定下换成哪一款，系列款把商品图作为“搭配产品参考”一起给改图模型
+  const swapReq = parseTableSwap(instruction);
+  const tableSwap = swapReq ? await planTableSwap(swapReq, base, userId, input.currentTableStyle) : null;
+  if (tableSwap) console.info(`[ImageInstructionEdit] 换茶几：${tableSwap.label}（${tableSwap.tableStyle}）`);
   const buildPrompt = () =>
     `按以下要求修改这张电商海报：${instruction}。` +
     (withPerson ? PERSON_EDIT_RULES : '') +
     (openSeat ? openSeatHint(openSeat) : '') +
+    (tableSwap ? tableSwap.prompt : '') +
     (fix.length ? `上一版出现了这些问题：${fix.join('；')}。这一次必须改正，同时严格遵守人物规则。` : '') +
     `必须遵守：画面中的家具产品（造型、比例、颜色、材质、缝线与结构细节）与原图完全一致，不得重画或变形；` +
     `要求里没有提到的内容（构图、机位、文字、其余道具）保持原样；保持原图画幅比例，写实摄影质感。`;
@@ -841,7 +852,7 @@ export async function editImageByInstruction(input: { imageUrl: string; instruct
     attempts++;
     const timeoutMs = i === 0 && INSTRUCTION_EDIT_MODELS.length > 1 ? Math.min(170_000, remaining - 20_000) : remaining - 20_000;
     try {
-      const edited = await callImageEdit({ model, prompt: buildPrompt(), image: base, userId, aspectRatio, timeoutMs });
+      const edited = await callImageEdit({ model, prompt: buildPrompt(), image: base, userId, aspectRatio, timeoutMs, extraImages: tableSwap?.image ? [{ data: tableSwap.image, role: 'secondary_product' }] : undefined });
       // 统一回原尺寸，便于在画布上与原图对比；4/3 海报的底部细节栏原样贴回（改图模型会把细节图和小字一起重画走样）
       first = { buffer: await keepBottomStrip(await sharp(edited).resize(W, H, { fit: 'cover' }).png().toBuffer(), base, input.keepBottomRatio), model };
       break;
@@ -861,7 +872,7 @@ export async function editImageByInstruction(input: { imageUrl: string; instruct
 
   if (!withPerson) {
     const saved = await saveResultImage(first.buffer);
-    return { ...saved, model: first.model, attempts };
+    return { ...saved, model: first.model, attempts, ...(tableSwap ? { table: { tableStyle: tableSwap.tableStyle, label: tableSwap.label } } : {}) };
   }
 
   // 人物复核：多余的手 / 人物旁有抱枕 / 坐在拼缝上 / 沙发结构被改或没坐功能位（和原图对比）。
@@ -870,5 +881,5 @@ export async function editImageByInstruction(input: { imageUrl: string; instruct
   const issues = remainingMs() >= 15_000 ? await reviewPersonEdit(first.buffer, userId, { original: base, openSeat }) : null;
   const review: PersonReviewOutcome = { checked: issues !== null, retried: Boolean(fix.length), issues: issues || [] };
   const saved = await saveResultImage(first.buffer);
-  return { ...saved, model: first.model, attempts, personReview: review };
+  return { ...saved, model: first.model, attempts, personReview: review, ...(tableSwap ? { table: { tableStyle: tableSwap.tableStyle, label: tableSwap.label } } : {}) };
 }

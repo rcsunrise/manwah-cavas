@@ -29,6 +29,7 @@ import { getTokenModelIds } from '../services/video/videoModelAvailability';
 import { VideoJobService } from '../services/video/videoJobService';
 import { sampleVideoFrames } from '../services/video/videoFrameSampler';
 import { VideoSourceImageResolver } from '../services/video/videoSourceImageResolver';
+import { tableSwapTurnHint } from '../services/posterTemplate/tableSwap';
 
 /** Agent G 对话的默认模型（新建会话、未指定模型时使用） */
 const DEFAULT_AGENT_MODEL = 'gpt-6';
@@ -660,7 +661,7 @@ function buildAgentSystemInstruction(context: AgentContextSnapshot | undefined):
 - set_product_image：把用户在对话里发的某张图设为产品主图，并提取产品 DNA。params: imageUrl(必填，取自【附：用户随消息上传的图片】列表里的地址)。只有图里确实是要做的家具产品、且用户想用它做主图/做企划时才提议；截图、参考图、风格图不要提议
 - goto_setup / goto_render：切到企划配置 / 渲染引擎设置
 - poster_film：用画布上一张 4/3 产品海报（模板 A）一键生成 15 秒横屏成片：以海报的主场景原图（不带字）+ 底部细节图作多参考，全景 → 逐个细节特写 → 中景 → 全景收尾，画面不出字；主场景里有人物才安排人物镜头。豆包 Seedance 2.5，1080p，约 3 分钟，按部门令牌扣点。用户 @ 或选中一张 4/3 产品海报并说“生成成片”“做个视频”“出个短片”“根据这张海报出视频”时一定用它，不要用 open_video（那是从产品图做多镜头分镜）。params: nodeId(目标海报：画布摘要里 4/3 产品海报的 id，用户 @ 或选中的那张；用户没指明就不填，由界面让用户选)
-- edit_image：按要求修改一张已生成的海报/画面（换背景、调光线色调、改氛围、加减道具、调整留白等），产品本身保持不变，结果作为新版本。注意：用户要在海报上加功能示意（按摩球透视、加热、律动符号、功能标注文字）时不要用 edit_image——整图重画会让沙发变形、中文标注变乱码；改用 template_poster 重出一张，把要展示的功能（如“背部柔性按摩、座位加热、律动”）写进 hint，系统会在对应部位叠加矢量动效符号。加入或调整人物时，instruction 写清人物坐哪个座位（有打开的脚托就坐那个座位）；抱枕位置、坐在座位正中、手脚数量这些规则系统会自动追加并在出图后复核，不必写进去，也不要写“保留抱枕”。params: instruction(必填，具体修改要求，中文 10~120 字), nodeId(目标图片节点 id；用户 @ 引用或选中了图片、或画布状态里有明确目标时填写；不填则改最近一张生成图)
+- edit_image：按要求修改一张已生成的海报/画面（换背景、调光线色调、改氛围、加减道具、调整留白等），产品本身保持不变，结果作为新版本。注意：用户要在海报上加功能示意（按摩球透视、加热、律动符号、功能标注文字）时不要用 edit_image——整图重画会让沙发变形、中文标注变乱码；改用 template_poster 重出一张，把要展示的功能（如“背部柔性按摩、座位加热、律动”）写进 hint，系统会在对应部位叠加矢量动效符号。加入或调整人物时，instruction 写清人物坐哪个座位（有打开的脚托就坐那个座位）；抱枕位置、坐在座位正中、手脚数量这些规则系统会自动追加并在出图后复核，不必写进去，也不要写“保留抱枕”。换茶几：“贵族”“绅士”“美居”是我们自己的三个茶几系列（素材库里有真实商品图），不是风格描述，不要反问；用户要换成某个系列或随机换一款时直接用 edit_image，instruction 写“茶几换成贵族系列的茶几，其他内容都不变”（系列名照用户说的写；要随机就写“茶几随机换一款新的，其他内容都不变”），系统会按沙发款式从该系列挑一款、只换茶几。params: instruction(必填，具体修改要求，中文 10~120 字), nodeId(目标图片节点 id；用户 @ 引用或选中了图片、或画布状态里有明确目标时填写；不填则改最近一张生成图)
 - edit_image_text：修改图片里已有的文字（如海报标题、卖点文案），只重绘文字区域，产品与画面不变。每处约 1 分钟、单独扣费。4/3 产品海报底部细节格的标题 / 描述不要用它，一律用 template_details 的 detailTexts（重新排版，不扣点）。nodeId 必须填要改的那张图（画布摘要里的 id），不要省略。params: newText(改成的那一行文字本身), oldText(要被替换的原文；只有替换整行主标题时才可省略), textEdits(一次改多处时用，代替 newText/oldText：[{oldText:"原文",newText:"新文字"}]，每项一行，最多 6 项，逐行依次修改), nodeId(目标图片节点 id；用户 @ 引用了图片或画布状态里有明确目标时填写)
   重要：newText 只能是要印在图上的那一行字，绝不能把用户的整句要求（如“底部三格描述从左到右分别替换为：A；B；C”）塞进 newText——那样会改到主标题上、校验必然失败、重复扣费。用户一次要改几处（“三格描述分别改成 A、B、C”），用 textEdits 拆成几项，每项的 oldText 填画面上对应那一行的原文（从画布状态/海报文案里找；找不到原文就先 clarify 问清楚是哪几行）。
   注意：用户给的“新文字”如果本身是一句要求（如“换成其他主题”“换个名字”“改个好听点的”“随便改改”），不要把这句话原样当成新标题；先自己构思 2–3 个贴合海报画面与产品的候选标题，用 clarify 让用户挑一个（选项的 prompt 写成“把标题改成：xxx”），用户想整体换主题时提议 template_poster 重新构思一张。
@@ -961,11 +962,14 @@ async function invokeAgentModelStream(params: {
     historyMessages,
     userPrompt,
     userAttachment,
-    systemInstruction,
+    systemInstruction: baseSystemInstruction,
     contextSnapshot,
     isClientClosed,
     onDelta
   } = params;
+  // 这句话是“换茶几”时单独再提醒一次：系列茶几素材库里有，直接出 edit_image，别反问要参考图
+  const swapHint = tableSwapTurnHint(userPrompt);
+  const systemInstruction = swapHint ? `${baseSystemInstruction}\n\n${swapHint}` : baseSystemInstruction;
 
   let accumulatedText = '';
   let providerResponseId: string | null = null;

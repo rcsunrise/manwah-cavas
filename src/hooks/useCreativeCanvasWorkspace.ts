@@ -2237,13 +2237,21 @@ export function useCreativeCanvasWorkspace(
     });
     // 4/3 海报：底部细节栏原样保留，只改上方画面
     const keepBottomRatio = bottomStripToKeep((target.data as any)?.templatePoster, instruction);
+    const currentTableStyle: string | undefined = (target.data as any)?.templatePoster?.concept?.tableStyle;
     try {
       const requestEdit = async (fixIssues?: string[]) => {
         const authHeaders = await getAuthHeaders();
         const res = await fetch('/api/image-text-edit/instruction', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders },
-          body: JSON.stringify({ imageUrl: (target.data as any).imageUrl, instruction, ...(fixIssues?.length ? { fixIssues } : {}), ...(keepBottomRatio ? { keepBottomRatio } : {}) })
+          body: JSON.stringify({
+            imageUrl: (target.data as any).imageUrl,
+            instruction,
+            ...(fixIssues?.length ? { fixIssues } : {}),
+            ...(keepBottomRatio ? { keepBottomRatio } : {}),
+            // 换茶几时避开现在这款
+            ...(currentTableStyle ? { currentTableStyle } : {})
+          })
         });
         const json = await parseJsonResponse<{ success?: boolean; data?: any; error?: string }>(res);
         if (!res.ok || !json.success || !json.data) throw new Error(json.error || `修改失败 (HTTP ${res.status})`);
@@ -2270,6 +2278,11 @@ export function useCreativeCanvasWorkspace(
       // 重出后仍复核不合格：在节点标题上直接标出来，不能只写在对话里让人漏看
       const finalIssues: string[] = result.personReview?.checked ? result.personReview.issues || [] : [];
       const failMark = finalIssues.length ? `（复核未通过：${finalIssues.join('、')}）` : '';
+      // 换茶几：新款写回海报概念，之后再换、再次生成都知道现在是哪一款
+      const swappedTable = result.table as { tableStyle: string; label: string } | undefined;
+      const targetTp = (target.data as any)?.templatePoster;
+      const nextTemplatePoster =
+        swappedTable && targetTp?.concept ? { ...targetTp, concept: { ...targetTp.concept, tableStyle: swappedTable.tableStyle } } : targetTp;
       setNodes(prev => [
         ...prev.map(n => ({ ...n, selected: false })),
         {
@@ -2281,7 +2294,8 @@ export function useCreativeCanvasWorkspace(
             ...(target.data as any),
             imageUrl: result.imageUrl,
             rawImageUrl: result.imageUrl,
-            title: `${targetTitle} · 修改${failMark}`,
+            title: `${targetTitle} · ${swappedTable ? '换茶几' : '修改'}${failMark}`,
+            ...(nextTemplatePoster ? { templatePoster: nextTemplatePoster } : {}),
             // 节点卡片上显示的是 screenTitle，标记也要写进去才看得见
             ...(failMark ? { screenTitle: `${String((target.data as any).screenTitle || targetTitle).replace(/（复核未通过：[^）]*）/g, '')}${failMark}` } : {}),
             personReviewIssues: finalIssues.length ? finalIssues : undefined,
@@ -2315,7 +2329,8 @@ export function useCreativeCanvasWorkspace(
             : review.retried
               ? ' · 人物复核：首版不合格，已自动重出并通过'
               : ' · 人物复核通过';
-      finishTaskCard(taskId, 'done', `已按要求修改 · ${result.model}${reviewNote}`, { nodeId: newNodeId });
+      const tableNote = swappedTable ? ` · 茶几换成「${swappedTable.label}」` : '';
+      finishTaskCard(taskId, 'done', `已按要求修改${tableNote} · ${result.model}${reviewNote}`, { nodeId: newNodeId });
       postImageResultToChat({
         imageUrl: result.imageUrl,
         title: `${targetTitle} · 修改`,
@@ -2323,7 +2338,7 @@ export function useCreativeCanvasWorkspace(
         sceneIndex: (target.data as any)?.sceneIndex,
         withText: Boolean((target.data as any)?.withText),
         source: 'instruction_edit',
-        detail: `修改要求：${instruction}${reviewNote ? `\n${reviewNote.replace(/^ · /, '')}` : ''}`
+        detail: `修改要求：${instruction}${tableNote ? `\n${tableNote.replace(/^ · /, '')}` : ''}${reviewNote ? `\n${reviewNote.replace(/^ · /, '')}` : ''}`
       });
     } catch (err: any) {
       finishTaskCard(taskId, 'failed', err?.message || '修改失败');
