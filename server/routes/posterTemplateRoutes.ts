@@ -379,6 +379,72 @@ router.post('/template-a/compose', async (req: AuthenticatedRequest, res: Respon
 });
 
 /**
+ * 调整画面后重新排版（不出图、不扣点）：“调整画面”只改无字主场景，改完用原来的标题文案、字体、位置重新排版，
+ * 底部细节栏从现有海报原样贴回。以前改图把带字的整张海报交给模型，标题和小字会被重画走样（12-14「潮憩」）。
+ *   body: heroImage 改过的主场景；posterImage 现有海报（取底部细节栏）；concept 海报构思
+ */
+router.post('/template-a/rehero', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { heroImage, posterImage, concept: rawConcept, productBox: storedProductBox } = req.body || {};
+    if (!rawConcept || !heroImage || !posterImage) return res.status(400).json({ success: false, error: { message: '缺少主场景、海报或构思' } });
+    const concept = sanitizeConcept(rawConcept);
+    const [hero, posterRaw] = await Promise.all([loadImage(heroImage, '主场景底图'), loadImage(posterImage, '海报')]);
+    const pm = await sharp(posterRaw, { failOn: 'none' }).metadata();
+    const scale: 1 | 2 = (pm.width || 2048) >= 3000 ? 2 : 1;
+    // 细节图：按 2048×1536 的格子位置从现有海报原样取回（排版时细节栏会被整条旧细节栏盖回去，这里只是占位）
+    const poster2k = await sharp(posterRaw, { failOn: 'none' }).rotate().resize(2048, 1536, { fit: 'fill' }).jpeg({ quality: 95 }).toBuffer();
+    const rects = detailImageRects(concept.details.length);
+    const crops = await Promise.all(concept.details.map((_, k) => (rects[k] ? sharp(poster2k).extract(rects[k]!).png().toBuffer() : poster2k)));
+
+    // 标题避让沙发：调整画面不挪沙发，优先用原海报存下的沙发框（排版和原海报一致）；老海报没存才重新框。
+    // 功能标注位置按新主场景重新框（视觉模型，不出图）
+    const PRODUCT_KEY = '__product';
+    const EFFECT_KEY = '__effect_';
+    const b = storedProductBox;
+    const keptBox = b && [b.left, b.top, b.width, b.height].every((v: any) => Number.isFinite(v)) ? { left: b.left, top: b.top, width: b.width, height: b.height } : null;
+    let allLocated: Array<{ key: string; box: any; source?: string }> = keptBox ? [{ key: PRODUCT_KEY, box: keptBox, source: 'vision' }] : [];
+    const toLocate = [
+      ...(keptBox ? [] : [{ key: PRODUCT_KEY, locate: '画面中的主角沙发整体（从靠背顶部到沙发脚、从一侧扶手外沿到另一侧扶手外沿）' }]),
+      ...(concept.functionEffects || []).map((e, i) => ({ key: `${EFFECT_KEY}${i}`, locate: `画面中主角沙发的${e.locate}` }))
+    ];
+    try {
+      if (toLocate.length) allLocated = [...allLocated, ...(await locateDetails(hero, toLocate, userIdOf(req))).details];
+    } catch (err: any) {
+      console.warn('[PosterTemplate] 重新排版定位沙发失败，标题按默认位置:', err?.message || err);
+    }
+    const productLocated = allLocated.find(d => d.key === PRODUCT_KEY);
+    const effects = (concept.functionEffects || [])
+      .map((e, i) => {
+        const d = allLocated.find(x => x.key === `${EFFECT_KEY}${i}`);
+        return d?.source === 'vision' ? { kind: e.kind, label: e.label, desc: e.desc, box: d.box } : null;
+      })
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+    const composed = await composeTemplateA({
+      hero,
+      outputScale: scale,
+      title: { name: concept.name, subtitle: concept.subtitle, inspiration: concept.inspiration },
+      titleSide: concept.titleSide,
+      accentColor: concept.accentColor,
+      stripColor: concept.stripColor,
+      details: concept.details.map((d, i) => ({ image: crops[i], title: d.title, desc: d.desc })),
+      productBox: productLocated?.source === 'vision' ? productLocated.box : undefined,
+      effects
+    });
+    // 底部细节栏整条从现有海报贴回：细节图、小字和用户之前改过的格子都不动
+    const heroTop = Math.round(composed.height * TEMPLATE_A_HERO_RATIO);
+    const strip = await sharp(posterRaw, { failOn: 'none' })
+      .rotate()
+      .resize(composed.width, composed.height, { fit: 'fill' })
+      .extract({ left: 0, top: heroTop, width: composed.width, height: composed.height - heroTop })
+      .toBuffer();
+    const out = await sharp(composed.buffer).composite([{ input: strip, left: 0, top: heroTop }]).jpeg({ quality: 93, chromaSubsampling: '4:4:4' }).toBuffer();
+    res.json({ success: true, imageDataUrl: `data:image/jpeg;base64,${out.toString('base64')}`, width: composed.width, height: composed.height, layout: composed.layout });
+  } catch (err: any) {
+    sendError(res, err, '调整画面后重新排版失败');
+  }
+});
+
+/**
  * 只换底部三格细节（不重新生图、不扣点）：保留海报上方画面（含改过的人物、文字），
  * 用用户上传的实拍重做指定格子，没换的格子照原样从主场景裁，再把新的细节栏贴回海报底部。
  *   body: posterImage 现有海报；heroImage 原主场景（没有就用海报上半部分代替，只取细节栏所以不影响）；

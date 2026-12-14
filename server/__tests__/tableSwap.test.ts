@@ -45,3 +45,22 @@ describe('对话里换茶几的本轮提醒', () => {
     expect(tableSwapTurnHint('画面更明亮')).toBe('');
   });
 });
+
+describe('调整画面只改主场景（文字按原排版）', () => {
+  it('原海报、heroFor 对得上时改主场景；涉及细节栏 / 文字、主场景对不上时改整图', async () => {
+    const { sceneEditHero } = await import('../../src/utils/posterRegen');
+    const tp = { template: 'A', concept: {} };
+    const fresh = { imageUrl: 'p1', rawImageUrl: 'p1', heroImageUrl: 'h1', templatePoster: tp };
+    expect(sceneEditHero(fresh, '茶几换成贵族系列的茶几，其他内容都不变')).toBe('h1');
+    expect(sceneEditHero(fresh, '换一下底部细节图')).toBeUndefined();
+    expect(sceneEditHero(fresh, '标题改大一点')).toBeUndefined();
+    expect(sceneEditHero({ ...fresh, templatePoster: { template: 'B' } }, '画面更明亮')).toBeUndefined();
+    // 旧方式改过的海报：主场景还是改之前的，不能拿来重排
+    expect(sceneEditHero({ ...fresh, imageUrl: 'p2', rawImageUrl: 'p2', editedFrom: 'x' }, '画面更明亮')).toBeUndefined();
+    // 新方式改过：heroFor 记着对应的海报
+    const edited = { imageUrl: 'p3', rawImageUrl: 'p3', editedFrom: 'x', heroImageUrl: 'h3', templatePoster: { ...tp, heroFor: 'p3' } };
+    expect(sceneEditHero(edited, '画面更明亮')).toBe('h3');
+    // 之后被改字 / 局部重绘换了图：对不上了
+    expect(sceneEditHero({ ...edited, imageUrl: 'p4' }, '画面更明亮')).toBeUndefined();
+  });
+});

@@ -168,3 +168,18 @@ export function bottomStripToKeep(tp: any, instruction: string): number | undefi
   if (/细节格|细节栏|细节图|细节小图|底部|小图|细节文案|细节实拍/.test(String(instruction || ''))) return undefined;
   return 1 - TEMPLATE_A_HERO_RATIO;
 }
+
+/**
+ * “调整画面”能不能只改无字主场景、再按原文字重新排版（文字不会被改图模型重画走样，12-14「潮憩」）。
+ * 返回要改的主场景图地址；不行（不是 4/3 海报、要求涉及细节栏或文字、主场景已经和这张海报对不上）返回 undefined，走整图修改。
+ * 主场景对得上：templatePoster.heroFor 记着它对应的海报图；没有记录的老海报只认没改过的原图。
+ */
+export function sceneEditHero(data: any, instruction: string): string | undefined {
+  const tp = data?.templatePoster;
+  const hero = data?.heroImageUrl;
+  if (tp?.template !== 'A' || typeof hero !== 'string' || !hero) return undefined;
+  if (bottomStripToKeep(tp, instruction) === undefined) return undefined;
+  if (/文字|标题|文案|字体|改字|标语|副标题/.test(String(instruction || ''))) return undefined;
+  if (tp.heroFor) return tp.heroFor === data.imageUrl ? hero : undefined;
+  return !data.editedFrom && data.imageUrl === data.rawImageUrl ? hero : undefined;
+}

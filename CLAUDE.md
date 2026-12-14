@@ -3,7 +3,7 @@
 ## 运行
 - 本地开发服务：端口 3100（launch.json 名称 `manwah-lan`，`PORT=3100`）。**不监听文件变化，改了 server/ 必须重启。**本机 3000 被别的容器（admin-panel）占用，别用。
 - 本地部署：Docker 容器 `manwah-cavas`，端口 13100（容器内 3000）；`APT_MIRROR=mirrors.tuna.tsinghua.edu.cn docker compose build` 后 `docker compose up -d`。
-- vite.config.ts 的 watch.ignored 已忽略 server/（12-08 起）：改 server/ 不再整页刷新浏览器、不再打断正在跑的生成。改 src/、server.ts、vite.config.ts 仍会热更新或刷新 → **生成进行中别改这些**，否则请求中断且点数照扣。
+- vite.config.ts 的 watch.ignored 已忽略 server/（12-08 起）、*.md、docs/、scripts/、素材文件夹（12-14 起）：改 server/ 不再整页刷新浏览器、不再打断正在跑的生成。改 src/、server.ts、vite.config.ts 仍会热更新或刷新 → **生成进行中别改这些**，否则请求中断且点数照扣。
 - 类型检查 `npx tsc --noEmit`；测试 `npx vitest run <文件>`，全量只在提交前跑。
 - Windows 下 Python 读写中文：脚本写成文件，用 `python -X utf8` 运行。
 
@@ -53,6 +53,7 @@
 - 指令涉及人物（involvesPerson）时自动追加 PERSON_EDIT_RULES：人物身边不放抱枕、全沙发最多 1 个；坐单个座位正中不压拼缝；不多出手脚。
 - 出图后人物复核：看手（先框人物裁切放大，sol + astra 任一判多余就算）、抱枕、拼缝三项，再加一项原图对比（沙发座位/扶手箱/脚托是否被改、是否坐在功能位）并行；不合格时由前端 handleEditImage 带 fixIssues 另发一次请求重出（多扣 5000 点；同一请求里重出必超 300 秒，12-06 实测），问题没变少就用第一版，结果写在任务卡片和对话里；仍不合格时节点标题和 screenTitle（卡片上显示的是它）加“（复核未通过：…）”。
 - 要求里提到功能位/脚托时，出图前先用视觉模型定位原图里脚托伸出的是从左数第几座（locateOpenSeat），写进提示词；只说“打开的功能位”时模型会坐错座位、另开脚托、凭空加扶手箱（12-07 雪序）。
+- 4/3 海报“调整画面”只改无字主场景（sceneEditHero → /instruction 带 sceneOnly），改完 POST /template-a/rehero 用原标题文案真实字体重新排版、底部细节栏整条从原海报贴回（不出图不扣点），文字不再被改图模型重画走样（12-14 潮憩）。条件：主场景和海报对得上（templatePoster.heroFor === imageUrl；老海报只认没改过的原图），要求不涉及细节栏 / 文字；否则走整图修改。新海报存 templatePoster.productBox，重排时标题照原样避让，没存就重新框。
 - 4/3 海报整图修改时底部细节栏原样贴回（bottomStripToKeep / keepBottomStrip），要求里提到细节格、底部、小图时才放开。
 - 换细节格（swap-details）只改文案时，没换实拍的格子按 detailImageRects 从现有海报原样取回，不从主场景重裁。
 - 改字前先按原文定位海报（src/utils/posterTextLocate.ts）：细节格文字自动改走 template_details；找不到就请用户 @，不默认改最新一张。画布摘要列全画布海报（不只当前对话）。整图问手几乎必漏，别改回去。

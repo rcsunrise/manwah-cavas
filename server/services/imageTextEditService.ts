@@ -807,7 +807,7 @@ export async function keepBottomStrip(edited: Buffer, original: Buffer, ratio?: 
  * 涉及人物时追加抱枕 / 坐位置 / 人体规则，出图后用视觉模型复核，结果放在 personReview 里。
  * fixIssues：上一次复核发现的问题（前端自动重出时带上），写进提示词要求这次改正。
  */
-export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string; fixIssues?: string[]; keepBottomRatio?: number; currentTableStyle?: string }): Promise<ImageInstructionEditResult> {
+export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string; fixIssues?: string[]; keepBottomRatio?: number; currentTableStyle?: string; sceneOnly?: boolean }): Promise<ImageInstructionEditResult> {
   const fix = (Array.isArray(input.fixIssues) ? input.fixIssues : [])
     .map(s => String(s || '').trim().slice(0, 40))
     .filter(Boolean)
@@ -828,14 +828,16 @@ export async function editImageByInstruction(input: { imageUrl: string; instruct
   const swapReq = parseTableSwap(instruction);
   const tableSwap = swapReq ? await planTableSwap(swapReq, base, userId, input.currentTableStyle) : null;
   if (tableSwap) console.info(`[ImageInstructionEdit] 换茶几：${tableSwap.label}（${tableSwap.tableStyle}）`);
+  // sceneOnly：传进来的是 4/3 海报的无字主场景，文字由排版另外叠加
   const buildPrompt = () =>
-    `按以下要求修改这张电商海报：${instruction}。` +
+    (input.sceneOnly ? `按以下要求修改这张沙发场景照片：${instruction}。` : `按以下要求修改这张电商海报：${instruction}。`) +
     (withPerson ? PERSON_EDIT_RULES : '') +
     (openSeat ? openSeatHint(openSeat) : '') +
     (tableSwap ? tableSwap.prompt : '') +
     (fix.length ? `上一版出现了这些问题：${fix.join('；')}。这一次必须改正，同时严格遵守人物规则。` : '') +
     `必须遵守：画面中的家具产品（造型、比例、颜色、材质、缝线与结构细节）与原图完全一致，不得重画或变形；` +
-    `要求里没有提到的内容（构图、机位、文字、其余道具）保持原样；保持原图画幅比例，写实摄影质感。`;
+    `要求里没有提到的内容（构图、机位、文字、其余道具）保持原样；保持原图画幅比例，写实摄影质感。` +
+    (input.sceneOnly ? '这是一张没有任何文字的场景照片，不要添加任何文字、标题、字母、logo 或水印。' : '');
 
   let lastError: any = null;
   let attempts = 0;

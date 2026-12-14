@@ -8,7 +8,7 @@ import { newLayoutSeed, pickTextileLayoutStyles, textileLayoutName } from '../ut
 import { compressImageForUpload } from '../utils/imageCompress';
 import { buildFixedPosterCopy, detailSlotsOf } from '../utils/posterCopy';
 import { locateDetailTextEdits, locateTextEditTarget } from '../utils/posterTextLocate';
-import { bottomStripToKeep } from '../utils/posterRegen';
+import { bottomStripToKeep, sceneEditHero } from '../utils/posterRegen';
 import { AgentMessage, SceneQueueItem, GenerationBatch, SaveStatus, ViewportState, AgentConversationRecord, AgentChatMessageRecord, AgentContextSnapshot, AgentErrorCode, CanvasTextLayer, AgentSuggestion, AgentTaskCard, AgentPlanCard, AgentLocateTarget, AgentVideoCard, AgentImageCard, AgentActionParams } from '../types/creativeCanvas';
 import { assetQueueManager, QueueStats } from '../services/assetQueueService';
 import { confirmDialog } from '../utils/confirmDialog';
@@ -2237,6 +2237,8 @@ export function useCreativeCanvasWorkspace(
     });
     // 4/3 海报：底部细节栏原样保留，只改上方画面
     const keepBottomRatio = bottomStripToKeep((target.data as any)?.templatePoster, instruction);
+    // 4/3 海报：只改无字主场景，改完按原文字重新排版（文字不交给改图模型，不会走样）
+    const sceneHero = sceneEditHero(target.data, instruction);
     const currentTableStyle: string | undefined = (target.data as any)?.templatePoster?.concept?.tableStyle;
     try {
       const requestEdit = async (fixIssues?: string[]) => {
@@ -2245,10 +2247,10 @@ export function useCreativeCanvasWorkspace(
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify({
-            imageUrl: (target.data as any).imageUrl,
+            imageUrl: sceneHero || (target.data as any).imageUrl,
             instruction,
             ...(fixIssues?.length ? { fixIssues } : {}),
-            ...(keepBottomRatio ? { keepBottomRatio } : {}),
+            ...(sceneHero ? { sceneOnly: true } : keepBottomRatio ? { keepBottomRatio } : {}),
             // 换茶几时避开现在这款
             ...(currentTableStyle ? { currentTableStyle } : {})
           })
@@ -2273,6 +2275,25 @@ export function useCreativeCanvasWorkspace(
           result = { ...result, personReview: { ...result.personReview, retryFailed: true } };
         }
       }
+      // 只改了主场景：用原标题文案重新排版，底部细节栏从原海报贴回（不出图、不扣点）
+      let posterUrl: string = result.imageUrl;
+      if (sceneHero) {
+        finishTaskCard(taskId, 'running', `${targetTitle} · 画面已改好，正在按原文字重新排版`);
+        const authHeaders = await getAuthHeaders();
+        const res = await fetch('/api/poster-templates/template-a/rehero', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({
+            heroImage: result.imageUrl,
+            posterImage: (target.data as any).imageUrl,
+            concept: (target.data as any).templatePoster.concept,
+            productBox: (target.data as any).templatePoster.productBox
+          })
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.success) throw new Error(json?.error?.message || `重新排版失败 (${res.status})`);
+        posterUrl = await persistGeneratedImage(json.imageDataUrl, '4/3 产品海报');
+      }
       const newNodeId = `image-edit-${Date.now()}`;
       const sourceWidth = Number((target as any).width || (target.style as any)?.width || 380);
       // 重出后仍复核不合格：在节点标题上直接标出来，不能只写在对话里让人漏看
@@ -2281,8 +2302,10 @@ export function useCreativeCanvasWorkspace(
       // 换茶几：新款写回海报概念，之后再换、再次生成都知道现在是哪一款
       const swappedTable = result.table as { tableStyle: string; label: string } | undefined;
       const targetTp = (target.data as any)?.templatePoster;
-      const nextTemplatePoster =
+      const swappedTp =
         swappedTable && targetTp?.concept ? { ...targetTp, concept: { ...targetTp.concept, tableStyle: swappedTable.tableStyle } } : targetTp;
+      // heroFor：主场景对应的是哪张海报图，下次调整画面据此判断还能不能只改主场景
+      const nextTemplatePoster = swappedTp ? { ...swappedTp, heroFor: sceneHero ? posterUrl : undefined } : swappedTp;
       setNodes(prev => [
         ...prev.map(n => ({ ...n, selected: false })),
         {
@@ -2292,8 +2315,9 @@ export function useCreativeCanvasWorkspace(
           position: { x: target.position.x + sourceWidth + 60, y: target.position.y },
           data: {
             ...(target.data as any),
-            imageUrl: result.imageUrl,
-            rawImageUrl: result.imageUrl,
+            imageUrl: posterUrl,
+            rawImageUrl: posterUrl,
+            ...(sceneHero ? { heroImageUrl: result.imageUrl } : {}),
             title: `${targetTitle} · ${swappedTable ? '换茶几' : '修改'}${failMark}`,
             ...(nextTemplatePoster ? { templatePoster: nextTemplatePoster } : {}),
             // 节点卡片上显示的是 screenTitle，标记也要写进去才看得见
@@ -2330,9 +2354,10 @@ export function useCreativeCanvasWorkspace(
               ? ' · 人物复核：首版不合格，已自动重出并通过'
               : ' · 人物复核通过';
       const tableNote = swappedTable ? ` · 茶几换成「${swappedTable.label}」` : '';
-      finishTaskCard(taskId, 'done', `已按要求修改${tableNote} · ${result.model}${reviewNote}`, { nodeId: newNodeId });
+      const layoutNote = sceneHero ? ' · 只改画面，文字按原排版' : '';
+      finishTaskCard(taskId, 'done', `已按要求修改${tableNote}${layoutNote} · ${result.model}${reviewNote}`, { nodeId: newNodeId });
       postImageResultToChat({
-        imageUrl: result.imageUrl,
+        imageUrl: posterUrl,
         title: `${targetTitle} · 修改`,
         nodeId: newNodeId,
         sceneIndex: (target.data as any)?.sceneIndex,
@@ -3778,6 +3803,9 @@ export function useCreativeCanvasWorkspace(
               template: 'A',
               productNodeId: productKey,
               concept,
+              heroFor: posterUrl,
+              // 沙发在主场景里的框：调整画面后重新排版时标题照原样避让
+              ...(composed.productBox ? { productBox: composed.productBox } : {}),
               details: composed.details,
               layout: composed.layout,
               ...(referenceImage ? { referenceImageUrl: referenceImage } : {}),
@@ -4232,7 +4260,13 @@ export function useCreativeCanvasWorkspace(
             conversationId: currentConversationRef.current?.id || td.conversationId,
             generatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             generationDurationMs: Date.now() - taskStartedAt,
-            templatePoster: { ...tp, concept, ...(photos.length ? { detailPhotoUrls: photos } : {}) }
+            templatePoster: {
+              ...tp,
+              concept,
+              ...(photos.length ? { detailPhotoUrls: photos } : {}),
+              // 只换了底部细节栏，上方画面没动：原海报的主场景还对得上就继续记着
+              heroFor: (tp.heroFor ? tp.heroFor === td.imageUrl : !td.editedFrom && td.imageUrl === td.rawImageUrl) ? posterUrl : undefined
+            }
           }
         }
       ]);
