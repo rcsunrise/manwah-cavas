@@ -11,6 +11,7 @@ import { persistAssetToDisk } from '../routes/canvasRoutes';
 import { internalGatewayHeaders } from '../middleware/apiGuard';
 import { chatCompletionText } from './posterTemplate/chatFallback';
 import { parseTableSwap, planTableSwap } from './posterTemplate/tableSwap';
+import { isLivingTier, LIVING_TIER_LABEL, LIVING_TIER_PERSON } from './posterTemplate/sceneDirections';
 
 const EDIT_MODELS = ['gpt-image-2.5-sunburst-c', 'gemini-nano-banana-2.1-preview'];
 /** 按要求整体修改画面：默认 GPT 2.6 Flare（产品保真、出图快），失败时回落 Nano Banana 2.1 */
@@ -807,7 +808,16 @@ export async function keepBottomStrip(edited: Buffer, original: Buffer, ratio?: 
  * 涉及人物时追加抱枕 / 坐位置 / 人体规则，出图后用视觉模型复核，结果放在 personReview 里。
  * fixIssues：上一次复核发现的问题（前端自动重出时带上），写进提示词要求这次改正。
  */
-export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string; fixIssues?: string[]; keepBottomRatio?: number; currentTableStyle?: string; sceneOnly?: boolean }): Promise<ImageInstructionEditResult> {
+/**
+ * 海报背景是室内高 / 中 / 低（贵族 / 绅士 / 美居调性）时，加人 / 换人自动补这档的样貌和服装，
+ * 用户自己打字说“加个模特”也生效；要求里写了穿着就以要求为准。人数仍只有 1 位。
+ */
+export function tierPersonRule(tier?: string): string {
+  if (!isLivingTier(tier)) return '';
+  return `这张海报是${LIVING_TIER_LABEL[tier]}系列调性的客厅，画面里只有 1 位人物，样貌和服装按这档来（要求里另写了穿着、年龄时以要求为准）：${LIVING_TIER_PERSON[tier]}。`;
+}
+
+export async function editImageByInstruction(input: { imageUrl: string; instruction: string; userId?: string; fixIssues?: string[]; keepBottomRatio?: number; currentTableStyle?: string; sceneOnly?: boolean; livingTier?: string }): Promise<ImageInstructionEditResult> {
   const fix = (Array.isArray(input.fixIssues) ? input.fixIssues : [])
     .map(s => String(s || '').trim().slice(0, 40))
     .filter(Boolean)
@@ -832,6 +842,7 @@ export async function editImageByInstruction(input: { imageUrl: string; instruct
   const buildPrompt = () =>
     (input.sceneOnly ? `按以下要求修改这张沙发场景照片：${instruction}。` : `按以下要求修改这张电商海报：${instruction}。`) +
     (withPerson ? PERSON_EDIT_RULES : '') +
+    (withPerson ? tierPersonRule(input.livingTier) : '') +
     (openSeat ? openSeatHint(openSeat) : '') +
     (tableSwap ? tableSwap.prompt : '') +
     (fix.length ? `上一版出现了这些问题：${fix.join('；')}。这一次必须改正，同时严格遵守人物规则。` : '') +

@@ -16,6 +16,8 @@ import {
 import { buildConceptPrompt, buildTemplateAHeroPrompt, sanitizeConcept } from '../services/posterTemplate/posterConcept';
 import { isScenePreferenceValue, LIVING_TIER_OPTIONS } from '../../src/types/creativeCanvas';
 import { posterPromptTags } from '../../src/utils/posterRegen';
+import { tierPersonRule } from '../services/imageTextEditService';
+import { captureDeletion, reapplyDeletion, restoreDeletion } from '../../src/utils/canvasUndo';
 
 describe('背景偏向：室内高 / 中 / 低', () => {
   beforeEach(() => resetSceneMemory());
@@ -71,6 +73,38 @@ describe('背景偏向：室内高 / 中 / 低', () => {
     expect(LIVING_TIER_OPTIONS.map(o => o.id)).toEqual(LIVING_TIERS);
     expect(LIVING_TIERS.every(isScenePreferenceValue)).toBe(true);
     const tag = posterPromptTags({ template: 'A', concept: { functionOpen: true, livingTier: 'indoor_low' } })[0];
-    expect(tag.text).toContain('居家针织衫');
+    expect(tag.label).toBe('加入人物（功能位） · 美居');
+    expect(tag.text.indexOf('居家针织衫')).toBeLessThan(tag.text.indexOf('脚托'));
+    expect(posterPromptTags({ template: 'A', concept: { livingTier: 'indoor_high' } })[0].text).toContain('腕表');
+    expect(posterPromptTags({ template: 'A', concept: {} })[0].label).toBe('加入人物');
+  });
+
+  it('改图涉及人物时按档位补样貌服装，没档位不加', () => {
+    expect(tierPersonRule('indoor_mid')).toContain('绅士系列');
+    expect(tierPersonRule('indoor_mid')).toContain('只有 1 位人物');
+    expect(tierPersonRule(undefined)).toBe('');
+    expect(tierPersonRule('indoor')).toBe('');
+  });
+});
+
+describe('画布删除撤销', () => {
+  const n = (id: string) => ({ id, position: { x: 0, y: 0 }, data: {} }) as any;
+  const e = (id: string, source: string, target: string) => ({ id, source, target }) as any;
+  it('撤销放回节点和连线，之后新出的节点保留；重做再删一次', () => {
+    const nodes = [n('a'), n('b'), n('c')];
+    const edges = [e('ab', 'a', 'b'), e('bc', 'b', 'c')];
+    const entry = captureDeletion(nodes, edges, ['b'])!;
+    expect(entry.nodes.map(x => x.id)).toEqual(['b']);
+    expect(entry.edges.map(x => x.id)).toEqual(['ab', 'bc']);
+    const after = reapplyDeletion({ nodes, edges }, entry);
+    expect(after.nodes.map(x => x.id)).toEqual(['a', 'c']);
+    expect(after.edges).toEqual([]);
+    const back = restoreDeletion({ nodes: [...after.nodes, n('d')], edges: after.edges }, entry);
+    expect(back.nodes.map(x => x.id).sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(back.edges.map(x => x.id)).toEqual(['ab', 'bc']);
+    // 连线另一端已经不在了就不放回
+    const partial = restoreDeletion({ nodes: [n('a')], edges: [] }, entry);
+    expect(partial.edges.map(x => x.id)).toEqual(['ab']);
+    expect(captureDeletion(nodes, edges, ['zz'])).toBeNull();
   });
 });

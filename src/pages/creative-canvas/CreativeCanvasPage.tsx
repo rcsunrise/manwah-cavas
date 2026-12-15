@@ -115,6 +115,10 @@ export default function CreativeCanvasPage() {
     selectAllNodes,
     clearSelection,
     deleteSelectedNodes,
+    undoCanvasDelete,
+    redoCanvasDelete,
+    undoToast,
+    dismissUndoToast,
     groupNodesIntoFrame,
     duplicateSelectedNodes,
     addCustomNode,
@@ -986,6 +990,8 @@ export default function CreativeCanvasPage() {
               onSelectAll={selectAllNodes}
               onClearSelection={clearSelection}
               onDeleteSelected={deleteSelectedNodes}
+              onUndo={undoCanvasDelete}
+              onRedo={redoCanvasDelete}
               onGroupNodes={() => groupNodesIntoFrame({ lock: true })}
               onDuplicateSelected={duplicateSelectedNodes}
               onAddCustomNode={addCustomNode}
@@ -1000,6 +1006,7 @@ export default function CreativeCanvasPage() {
               selectedResolution={selectedResolution}
               setSelectedResolution={setSelectedResolution}
             />
+            {undoToast && <CanvasUndoToast key={undoToast.at} toast={undoToast} onUndo={undoCanvasDelete} onRedo={redoCanvasDelete} onClose={dismissUndoToast} />}
           </div>
           )}
           <AgentPanel
@@ -1247,6 +1254,29 @@ export default function CreativeCanvasPage() {
         />
 
       </div>
+    </div>
+  );
+}
+
+/** 删除 / 撤销后的提示条：8 秒后自动消失 */
+function CanvasUndoToast({ toast, onUndo, onRedo, onClose }: {
+  toast: { count: number; kind: 'deleted' | 'restored' };
+  onUndo: () => boolean;
+  onRedo: () => boolean;
+  onClose: () => void;
+}) {
+  React.useEffect(() => {
+    const t = window.setTimeout(onClose, 8000);
+    return () => window.clearTimeout(t);
+  }, [onClose]);
+  const deleted = toast.kind === 'deleted';
+  return (
+    <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-full bg-stone-900/90 px-4 py-2 text-[13px] text-white shadow-lg">
+      <span>{deleted ? `已删除 ${toast.count} 个节点` : `已恢复 ${toast.count} 个节点`}</span>
+      <button type="button" onClick={() => (deleted ? onUndo() : onRedo())} className="font-bold text-[#E8C99A] hover:text-white">
+        {deleted ? '撤销 (Ctrl+Z)' : '重做'}
+      </button>
+      <button type="button" aria-label="关闭" onClick={onClose} className="text-stone-400 hover:text-white">×</button>
     </div>
   );
 }

@@ -417,10 +417,13 @@ export const LIVING_TIER_BRIEF: Record<LivingTier, string> = {
 
 /** 加人物时按档位写服装和样貌；动作和人数照现有规则 */
 export const LIVING_TIER_PERSON: Record<LivingTier, string> = {
-  indoor_high: '人物是成熟稳重、气质高雅的成年人，穿米白、驼色或深棕的真丝、羊绒、高支棉衣物，质感好、偏正式',
-  indoor_mid: '人物是 30–50 岁的都市精英，男士穿针织 polo、休闲西装或条纹衬衫，女士穿百褶裙、亚麻西装或粗花呢连衣裙，米白、驼、灰、藏青色系，姿态从容',
-  indoor_low: '人物是年轻家庭里的成年人，穿浅色居家针织衫或棉麻家居服，轻松温和'
+  indoor_high: '人物是 40–55 岁、成熟稳重、气质高雅的成年人：发型利落整洁（男士短发后梳，女士低盘发），妆容淡雅；穿米白、驼色或深棕的真丝衬衫、羊绒开衫或高支棉衣物，质感好、偏正式；配饰低调（一块简约腕表或珍珠耳钉）；神态沉静从容，像在自家宅邸里阅读或小憩',
+  indoor_mid: '人物是 30–45 岁的都市精英：发型干净有型，神情自信放松；男士穿针织 polo、休闲西装或条纹衬衫，女士穿亚麻西装、百褶裙或粗花呢连衣裙，米白、驼、灰、藏青色系；配饰精致克制（金属腕表、细框眼镜或一只简约手镯）；姿态从容舒展，像下班后在家放松或翻阅杂志',
+  indoor_low: '人物是 25–35 岁的年轻家庭成员：自然蓬松的发型或随意扎起的马尾，素颜或淡妆，笑容亲和；穿浅色居家针织衫、卫衣或棉麻家居服，可光脚或穿居家袜；不戴首饰；姿态松弛随意，像周末在家看电影、喝茶或刷手机'
 };
+
+/** 室内高 / 中 / 低的简称（按钮、提示语里用） */
+export const LIVING_TIER_LABEL: Record<LivingTier, string> = { indoor_high: '贵族', indoor_mid: '绅士', indoor_low: '美居' };
 
 /** 每档的时刻（室内光线） */
 export const LIVING_TIMES: Record<LivingTier, Array<{ id: string; brief: string }>> = {

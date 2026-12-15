@@ -17,7 +17,7 @@
 - 单椅判断（不放抱枕、茶几放侧前方）：构思 / DNA 关键词 / 视觉问答任一为是就算。DNA 里出现双人、2+1、组合、模块等多座字眼时，“单人位、单人功能位”不算单椅（MULTI_SEAT_RE，12-09 霞栖、悬衡被误判）。
 - 场景方向库 sceneDirections.ts（12-10 扩到 15 个类别：加园林庭院 / 挑高大空间 / 海岸小镇 / 田园 / 热带）：**整个库轮完之前用过的方向不再给**（用户要求不重复出现）：避开整张画布所有产品出过的（前端传 canvasUsed，存在画布里、重启不丢）+ 该用户近期（进程内存）+ 同批并发占住的类别；时刻 SCENE_TIMES、地面与前景 SCENE_STAGINGS、机位 SCENE_FRAMINGS 每次轮换，后两者存进 concept.staging / framing 给出图的 [构图]（旧 id 由 FRAMING_ALIAS 映射）。**机位只换焦段、远近和沙发大小，不换角度**：角度一律跟产品图（PRODUCT_ANGLE_RULE；12-11 以前的“接近正面”机位把 45° 产品图改成了正面）；命名列出最近 12 个名字用过的字让模型换字（overusedNameChars）。只有要求里说了场景（hintNamesScene）或有参考图才不给候选——以前任何要求都会关掉轮换，模型就回到竹林、薰衣草、湖景。namesCollide 防撞名（同字集合算撞）。
 - 背景偏向：产品节点（和手机端产品栏）“背景偏向”不限 / 室内建筑 / 户外（node data.scenePreference，/concept 传 scenePreference）。室内 = INDOOR_DIRECTIONS 的 11 个建筑空间方向，其余都算户外；选了就只在这一类里轮换（同样轮完才重复），构思提示词加 SCENE_PREFERENCE_BRIEF，室内不给草地碎石地面。要求里写了场景或有参考图时不管偏向。
-- 室内档次（12-15，docs/室内高中低场景构思.md）：背景偏向第二排“室内高 / 室内中 / 室内低”= 贵族 / 绅士 / 美居调性的真实住宅客厅（scenePreference indoor_high / mid / low，第一排“室内建筑”改名“建筑景观”）。方向库 LIVING_DIRECTIONS（每档 7–8 个，不进“不限”的轮换，同样轮完才重复），时刻 / 地面 / 机位按档（LIVING_TIMES / LIVING_STAGINGS / LIVING_FRAMINGS），构思第 4 步和主场景[背景]换成客厅版（livingSceneSteps / livingHeroBlock，原来写死“不能是客厅、不要夜景”），concept.livingTier 记档位。人物动作和人数照旧（最多 1 位），只有服装样貌按档（LIVING_TIER_PERSON，前端“加入人物”按钮用 LIVING_TIER_DRESS）。节点没选茶几系列时 /concept 默认配同档系列（LIVING_TIER_TABLE_SERIES）。
+- 室内档次（12-15，docs/室内高中低场景构思.md）：背景偏向第二排“室内高 / 室内中 / 室内低”= 贵族 / 绅士 / 美居调性的真实住宅客厅（scenePreference indoor_high / mid / low，第一排“室内建筑”改名“建筑景观”）。方向库 LIVING_DIRECTIONS（每档 7–8 个，不进“不限”的轮换，同样轮完才重复），时刻 / 地面 / 机位按档（LIVING_TIMES / LIVING_STAGINGS / LIVING_FRAMINGS），构思第 4 步和主场景[背景]换成客厅版（livingSceneSteps / livingHeroBlock，原来写死“不能是客厅、不要夜景”），concept.livingTier 记档位。人物动作和人数照旧（最多 1 位），只有年龄、发型、服装、配饰、神态按档（LIVING_TIER_PERSON；前端“加入人物 · 贵族/绅士/美居”按钮用 LIVING_TIER_DRESS，样貌放在提示词最前面）；改图时前端传 templatePoster.concept.livingTier，涉及人物就由 tierPersonRule 自动补这档样貌，用户打字说“加个模特”也生效。节点没选茶几系列时 /concept 默认配同档系列（LIVING_TIER_TABLE_SERIES）。
 - 产品图状态识别（productState.ts）：/template-a/hero 出图前用视觉模型（sol → astra）单独看一遍产品图的拍摄角度和打开的部件（脚托、靠背、头枕、扶手翻板 / 杯托 / 储物盖、小桌板），和读图并行，写进提示词的 [产品图拍摄角度] / [产品图里打开的部件]；失败就按原提示词。构思里的 functionOpen 只是布尔值，扶手翻板这类小部件常漏（12-11 黑色电动沙发）。
 - 抱枕数量：多座沙发脚托没打开、没有人物 → 一对；功能位打开（concept.functionOpen / 识别出 openSeats）或有人物 → 只放 1 个，放在离打开座位最远的那一端（singlePillowRule + pillowSeatLine），构思里的“一对抱枕”出图前改成“一个”（toSinglePillow）。“加入人物（功能位）”按钮有时被智能体改成整张重做海报，所以主场景也要守这条（12-12 岩序）。茶几位置同理按识别结果写成“第几座正前方”（tableSpotLine）。
 - 包装膜英文字样（如 CHEERS）在主场景提示词里逐字母拼出（packagingLetterRule），否则常画成“C EERS”。
@@ -62,6 +62,9 @@
 ## 对话发送与重试（agentConversationRoutes.ts）
 - 发消息前 validateContextSnapshot 会读库核对 DNA / 素材版本属于本画布：读库出错时放行（以前当成不属于直接拒收，消息不入库，同时改图时常见），确实不属于才拒收并打日志“拒收消息”。
 - 重试：服务端跳过排在失败回复后面的海报 / 改图完成通知（assistant 且没有 parent_message_id）；前端只在最后一张、后面没有用户消息的失败卡片上显示“重试”，服务端没有可重试记录时把原话重新发一次。
+
+## 画布删除撤销（src/utils/canvasUndo.ts）
+- 删除走 deleteSelectedNodes / deleteNodeById → removeNodesWithUndo 记下被删节点和连线；Ctrl+Z 放回（之后新出的节点保留，不回滚别的改动），Ctrl+Shift+Z / Ctrl+Y 重做，最多 30 步，只在当前页面内存里（刷新就没了，找回旧内容仍靠“保存版本”）。删除后底部提示条 8 秒内可点撤销。ReactFlow 自带的 Backspace 删除已关（deleteKeyCode={null}），以前它会绕过锁定分组直接删。
 
 ## 已知问题
 - Supabase 网络常 ECONNRESET，上传/读取会卡，重试即可。

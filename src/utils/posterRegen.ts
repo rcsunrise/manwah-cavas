@@ -121,10 +121,11 @@ export interface PosterPromptTag {
  */
 /** 室内高 / 中 / 低（贵族 / 绅士 / 美居）加人物时的服装与样貌，和服务端 LIVING_TIER_PERSON 同一套 */
 export const LIVING_TIER_DRESS: Record<string, string> = {
-  indoor_high: '成熟稳重的成年人，穿米白或驼色的真丝、羊绒衣物，质感好',
-  indoor_mid: '30–50 岁的都市精英，穿针织 polo 或休闲西装（女士穿亚麻西装或百褶裙），米白、驼、灰、藏青色系',
-  indoor_low: '年轻家庭里的成年人，穿浅色居家针织衫或棉麻家居服'
+  indoor_high: '40–55 岁、成熟稳重气质高雅，发型利落整洁，穿米白或驼色的真丝衬衫、羊绒开衫，戴一块简约腕表，神态沉静从容',
+  indoor_mid: '30–45 岁的都市精英，发型干净有型，穿针织 polo 或休闲西装（女士穿亚麻西装或百褶裙），米白、驼、灰、藏青色系，戴精致腕表，姿态从容舒展',
+  indoor_low: '25–35 岁的年轻家庭成员，自然蓬松的发型、笑容亲和，穿浅色居家针织衫或棉麻家居服，不戴首饰，姿态松弛随意'
 };
+const LIVING_TIER_SHORT: Record<string, string> = { indoor_high: '贵族', indoor_mid: '绅士', indoor_low: '美居' };
 
 export function posterPromptTags(tp: any): PosterPromptTag[] {
   if (tp?.template !== 'A') return [];
@@ -132,12 +133,15 @@ export function posterPromptTags(tp: any): PosterPromptTag[] {
   const tags: PosterPromptTag[] = [];
   if (!concept.person) {
     // 室内高 / 中 / 低的海报：动作照旧，服装和样貌按系列调性
-    const dress = LIVING_TIER_DRESS[concept.livingTier as string] || '穿着简洁';
+    // 样貌服装放在最前面，按钮名也带上档位，一眼看得出区别
+    const tierDress = LIVING_TIER_DRESS[concept.livingTier as string];
+    const short = LIVING_TIER_SHORT[concept.livingTier as string];
+    const who = tierDress ? `加入一位${short}风格的模特（${tierDress}）` : '加入一位模特（穿着简洁、姿态自然）';
     tags.push({
-      label: concept.functionOpen ? '加入人物（功能位）' : '加入人物',
+      label: `${concept.functionOpen ? '加入人物（功能位）' : '加入人物'}${short ? ` · ${short}` : ''}`,
       text: concept.functionOpen
-        ? `调整这张画面：加入一位模特，半躺在沙发打开的功能位那个座位的正中，双腿放在这个座位的脚托上，${dress}、姿态自然；人物身边不放抱枕，不要挡住扶手和沙发轮廓`
-        : `调整这张画面：加入一位模特自然地坐在沙发某一个座位的正中，${dress}；人物身边不放抱枕，不要挡住扶手和沙发轮廓`
+        ? `调整这张画面：${who}，半躺在沙发打开的功能位那个座位的正中，双腿放在这个座位的脚托上；人物身边不放抱枕，不要挡住扶手和沙发轮廓`
+        : `调整这张画面：${who}，自然地坐在沙发某一个座位的正中；人物身边不放抱枕，不要挡住扶手和沙发轮廓`
     });
   } else {
     tags.push({ label: '换一位人物', text: '调整这张画面：把人物换成（写明性别、年龄、穿着和动作），姿态自然，不要挡住扶手' });

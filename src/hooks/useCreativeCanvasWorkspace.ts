@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { postPosterJson } from '../utils/posterJob';
+import { captureDeletion, DeletionEntry, reapplyDeletion, restoreDeletion, UNDO_LIMIT } from '../utils/canvasUndo';
 import { Node, Edge, useNodesState, useEdgesState } from '@xyflow/react';
 import { CreativeProject, ProductVisualDNA, AgentRun, ImageAttachment } from '../types';
 import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, ProductPosterCopy, isScenePreferenceValue } from '../types/creativeCanvas';
@@ -2240,6 +2241,8 @@ export function useCreativeCanvasWorkspace(
     // 4/3 海报：只改无字主场景，改完按原文字重新排版（文字不交给改图模型，不会走样）
     const sceneHero = sceneEditHero(target.data, instruction);
     const currentTableStyle: string | undefined = (target.data as any)?.templatePoster?.concept?.tableStyle;
+    // 室内高 / 中 / 低的海报：加人物时服务端按档位补样貌和服装
+    const livingTier: string | undefined = (target.data as any)?.templatePoster?.concept?.livingTier;
     try {
       const requestEdit = async (fixIssues?: string[]) => {
         const authHeaders = await getAuthHeaders();
@@ -2252,7 +2255,8 @@ export function useCreativeCanvasWorkspace(
             ...(fixIssues?.length ? { fixIssues } : {}),
             ...(sceneHero ? { sceneOnly: true } : keepBottomRatio ? { keepBottomRatio } : {}),
             // 换茶几时避开现在这款
-            ...(currentTableStyle ? { currentTableStyle } : {})
+            ...(currentTableStyle ? { currentTableStyle } : {}),
+            ...(livingTier ? { livingTier } : {})
           })
         });
         const json = await parseJsonResponse<{ success?: boolean; data?: any; error?: string }>(res);
@@ -5344,28 +5348,60 @@ export function useCreativeCanvasWorkspace(
     setNodes(prev => prev.map(n => ({ ...n, selected: false })));
   }, [setNodes]);
 
-  const deleteNodeById = useCallback((nodeId: string) => {
+  // ===== 删除撤销：Ctrl+Z 放回刚删的节点，Ctrl+Shift+Z / Ctrl+Y 重做；底部提示条也能点撤销 =====
+  const undoStackRef = useRef<DeletionEntry[]>([]);
+  const redoStackRef = useRef<DeletionEntry[]>([]);
+  const [undoToast, setUndoToast] = useState<{ count: number; kind: 'deleted' | 'restored'; at: number } | null>(null);
+
+  const removeNodesWithUndo = useCallback((ids: string[]) => {
+    const entry = captureDeletion(nodesRef.current, edgesRef.current, ids);
+    if (!entry) return;
     hasUserMutationRef.current = true;
-    setNodes(prev => prev.filter(n => n.id !== nodeId));
-    setEdges(prev => prev.filter(e => e.source !== nodeId && e.target !== nodeId));
+    undoStackRef.current = [...undoStackRef.current, entry].slice(-UNDO_LIMIT);
+    redoStackRef.current = [];
+    const next = reapplyDeletion({ nodes: nodesRef.current, edges: edgesRef.current }, entry);
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setUndoToast({ count: entry.nodes.length, kind: 'deleted', at: Date.now() });
   }, [setNodes, setEdges]);
+
+  const undoCanvasDelete = useCallback(() => {
+    const entry = undoStackRef.current[undoStackRef.current.length - 1];
+    if (!entry) return false;
+    undoStackRef.current = undoStackRef.current.slice(0, -1);
+    redoStackRef.current = [...redoStackRef.current, entry].slice(-UNDO_LIMIT);
+    hasUserMutationRef.current = true;
+    const next = restoreDeletion({ nodes: nodesRef.current, edges: edgesRef.current }, entry);
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setUndoToast({ count: entry.nodes.length, kind: 'restored', at: Date.now() });
+    return true;
+  }, [setNodes, setEdges]);
+
+  const redoCanvasDelete = useCallback(() => {
+    const entry = redoStackRef.current[redoStackRef.current.length - 1];
+    if (!entry) return false;
+    redoStackRef.current = redoStackRef.current.slice(0, -1);
+    undoStackRef.current = [...undoStackRef.current, entry].slice(-UNDO_LIMIT);
+    hasUserMutationRef.current = true;
+    const next = reapplyDeletion({ nodes: nodesRef.current, edges: edgesRef.current }, entry);
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setUndoToast({ count: entry.nodes.length, kind: 'deleted', at: Date.now() });
+    return true;
+  }, [setNodes, setEdges]);
+
+  const deleteNodeById = useCallback((nodeId: string) => {
+    removeNodesWithUndo([nodeId]);
+  }, [removeNodesWithUndo]);
 
   const deleteSelectedNodes = useCallback(() => {
-    hasUserMutationRef.current = true;
-    setNodes(prev => {
-      // 锁定分组里的节点和已锁定的分组框不能被删除，先解锁
-      const selectedIds = new Set(
-        prev.filter(n => n.selected && !(n.data as any)?.groupLocked && !(n.type === 'groupFrameNode' && (n.data as any)?.locked)).map(n => n.id)
-      );
-      if (selectedIds.size === 0) return prev;
-
-      setEdges(prevEdges =>
-        prevEdges.filter(e => !selectedIds.has(e.source) && !selectedIds.has(e.target))
-      );
-
-      return prev.filter(n => !selectedIds.has(n.id));
-    });
-  }, [setNodes, setEdges]);
+    // 锁定分组里的节点和已锁定的分组框不能被删除，先解锁
+    const ids = nodesRef.current
+      .filter(n => n.selected && !(n.data as any)?.groupLocked && !(n.type === 'groupFrameNode' && (n.data as any)?.locked))
+      .map(n => n.id);
+    if (ids.length) removeNodesWithUndo(ids);
+  }, [removeNodesWithUndo]);
 
   // ===== 分组框：把一批结果框起来并可锁定；新结果、新会话的产物排到旁边 =====
   const nodeBox = (n: Node) => ({
@@ -7417,6 +7453,10 @@ export function useCreativeCanvasWorkspace(
     clearSelection,
     deleteSelectedNodes,
     deleteNodeById,
+    undoCanvasDelete,
+    redoCanvasDelete,
+    undoToast,
+    dismissUndoToast: () => setUndoToast(null),
     duplicateSelectedNodes,
     duplicateNodeById,
     addCustomNode,

@@ -55,6 +55,9 @@ interface CanvasWorkspaceProps {
   onSelectAll?: () => void;
   onClearSelection?: () => void;
   onDeleteSelected?: () => void;
+  /** Ctrl+Z 撤销删除 / Ctrl+Shift+Z、Ctrl+Y 重做 */
+  onUndo?: () => void;
+  onRedo?: () => void;
   onDuplicateSelected?: () => void;
   /** 把选中的（没选就是全部未分组的）节点框成一组并锁定 */
   onGroupNodes?: () => void;
@@ -87,6 +90,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   onSelectAll,
   onClearSelection,
   onDeleteSelected,
+  onUndo,
+  onRedo,
   onDuplicateSelected,
   onGroupNodes,
   onAddCustomNode,
@@ -481,6 +486,12 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         onSelectAll?.();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        onRedo?.();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        onUndo?.();
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedCount > 0) {
           e.preventDefault();
@@ -491,7 +502,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onSelectAll, onDeleteSelected, selectedCount]);
+  }, [onSelectAll, onDeleteSelected, onUndo, onRedo, selectedCount]);
 
   return (
     <div
@@ -711,6 +722,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        deleteKeyCode={null}
         onConnect={handleConnect}
         nodeTypes={nodeTypes}
         onInit={(instance) => {
