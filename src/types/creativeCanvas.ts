@@ -345,7 +345,7 @@ export interface ProductImageNodeData extends Record<string, unknown> {
   /** 4/3 产品海报的茶几配套系列：选了就从该系列的真实茶几素材里按款式匹配一款，不选（空）就由 AI 随机画 */
   coffeeTableSeries?: CoffeeTableSeries | '';
   onCoffeeTableSeriesChange?: (series: CoffeeTableSeries | '') => void;
-  /** 4/3 产品海报的背景偏向：indoor = 建筑室内，outdoor = 户外，空 = 不限（两类都轮换） */
+  /** 4/3 产品海报的背景偏向：indoor = 建筑景观，outdoor = 户外，indoor_high / mid / low = 贵族 / 绅士 / 美居调性的真实客厅，空 = 不限 */
   scenePreference?: ScenePreference | '';
   onScenePreferenceChange?: (pref: ScenePreference | '') => void;
   onDetailImageUpload?: (index: number, file: File) => void;
@@ -360,12 +360,23 @@ export interface ProductImageNodeData extends Record<string, unknown> {
 }
 
 export type CoffeeTableSeries = 'noble' | 'gentleman' | 'meiju';
-export type ScenePreference = 'indoor' | 'outdoor';
+export type ScenePreference = 'indoor' | 'outdoor' | 'indoor_high' | 'indoor_mid' | 'indoor_low';
+
+export function isScenePreferenceValue(v: unknown): v is ScenePreference {
+  return v === 'indoor' || v === 'outdoor' || v === 'indoor_high' || v === 'indoor_mid' || v === 'indoor_low';
+}
 
 export const SCENE_PREFERENCE_OPTIONS: Array<{ id: ScenePreference | ''; label: string; title: string }> = [
   { id: '', label: '不限', title: '室内建筑和户外场景都轮换' },
-  { id: 'indoor', label: '室内建筑', title: '沙发在建筑空间里：美术馆、拱廊、挑高大平层、中庭、温室、庭院回廊，透过大窗看远景' },
+  { id: 'indoor', label: '建筑景观', title: '沙发在建筑空间里：美术馆、拱廊、挑高大平层、中庭、温室、庭院回廊，透过大窗看远景' },
   { id: 'outdoor', label: '户外', title: '沙发在露天环境里：海岸、山野、花田、沙漠、湖边、小镇露台' }
+];
+
+/** 背景偏向第二排“室内档次”：贵族 / 绅士 / 美居调性的真实住宅客厅；没选茶几系列时默认配同系列茶几 */
+export const LIVING_TIER_OPTIONS: Array<{ id: ScenePreference; label: string; title: string }> = [
+  { id: 'indoor_high', label: '室内高', title: '贵族调性：大平层宽厅、别墅客厅，石材木饰面，宽、稳、贵；默认配贵族茶几' },
+  { id: 'indoor_mid', label: '室内中', title: '绅士调性：高层大平层、城市天际线，大理石与灯带，矜贵从容；默认配绅士茶几' },
+  { id: 'indoor_low', label: '室内低', title: '美居调性：温馨家庭客厅，浅木白墙、自然光，暖、松、家；默认配美居茶几' }
 ];
 
 export const COFFEE_TABLE_SERIES_OPTIONS: Array<{ id: CoffeeTableSeries | ''; label: string }> = [

@@ -19,7 +19,11 @@ export type SceneFamily =
   | 'grand_interior'
   | 'coastal'
   | 'rural'
-  | 'tropical';
+  | 'tropical'
+  // 室内高 / 中 / 低：贵族 / 绅士 / 美居的真实住宅客厅（LIVING_DIRECTIONS，不进“不限”的轮换）
+  | 'living_high'
+  | 'living_mid'
+  | 'living_low';
 
 export interface SceneDirection {
   id: string;
@@ -343,7 +347,125 @@ const ROTATION = SCENE_DIRECTIONS.filter(d => !DARK_DIRECTIONS.has(d.id));
  * 背景偏向（产品节点“背景偏向”）：indoor = 沙发在建筑空间里（透过大窗、拱廊、天井看远景），outdoor = 户外自然与街景。
  * 不选就两类都轮换。
  */
-export type ScenePreference = 'indoor' | 'outdoor';
+export type ScenePreference = 'indoor' | 'outdoor' | LivingTier;
+
+/**
+ * 室内档次（12-15）：室内高 = 贵族、室内中 = 绅士、室内低 = 美居的品牌调性。
+ * 都是真实住宅客厅，不是美术馆、酒店、展厅（依据 docs/室内高中低场景构思.md：三系列空间定位手册、贵族空间资产 Prompt System、
+ * 绅士品牌调性表、美居产品包与画册）。选了某档只在这档里轮换，整档轮完才重复。
+ */
+export type LivingTier = 'indoor_high' | 'indoor_mid' | 'indoor_low';
+
+export const LIVING_TIERS: LivingTier[] = ['indoor_high', 'indoor_mid', 'indoor_low'];
+
+export function isLivingTier(v: unknown): v is LivingTier {
+  return v === 'indoor_high' || v === 'indoor_mid' || v === 'indoor_low';
+}
+
+const TIER_FAMILY: Record<LivingTier, SceneFamily> = { indoor_high: 'living_high', indoor_mid: 'living_mid', indoor_low: 'living_low' };
+
+/** 每档默认搭配的茶几系列（产品节点手动选了茶几系列时以节点为准） */
+export const LIVING_TIER_TABLE_SERIES: Record<LivingTier, 'noble' | 'gentleman' | 'meiju'> = {
+  indoor_high: 'noble',
+  indoor_mid: 'gentleman',
+  indoor_low: 'meiju'
+};
+
+export const LIVING_DIRECTIONS: SceneDirection[] = [
+  // ── 室内高 · 贵族：宽、稳、贵 ──
+  { id: 'noble_river_flat', label: '江景大平层 · 国际静奢', family: 'living_high', brief: '江景大平层的超大横厅：整面落地窗外是开阔江景与城市远景，暖灰大板石材背景墙与胡桃木饰面拼接，哑光金属细节，大尺寸浅色羊毛地毯，克制高级的真实豪宅住宅。' },
+  { id: 'noble_hill_hall', label: '山景横厅 · 现代美式', family: 'living_high', brief: '宽敞的山景横厅：一侧是整面落地窗，窗外山林绿意与远山，米色落地纱帘加驼色厚帘，背景墙是竖向浅木饰面格栅，浅灰木地板配大块浅灰地毯，角落一株大型橄榄树。' },
+  { id: 'noble_villa_double', label: '别墅挑空客厅 · 深色木饰面', family: 'living_high', brief: '别墅双层挑空客厅：深色木饰面通高墙面与灰色岩板墙拼接，嵌入式暖光灯槽，高窗外是庭院树影与傍晚天光，室内暖色灯光层次分明，深色地面配浅色大地毯。' },
+  { id: 'noble_collector', label: '都会收藏家客厅', family: 'living_high', brief: '收藏家气质的宽厅：背景墙挂一幅大尺度经典艺术挂画，边柜上有马主题铜雕与复古车模，黑胶唱机，木饰面与石材墙面，暖色侧光照出皮面光泽；陈设少而精。' },
+  { id: 'noble_lake_retreat', label: '湖居度假私宅', family: 'living_high', brief: '湖畔私宅客厅：通高落地窗外是平静湖面与远山倒影，浅木与米色石材，大尺寸羊毛地毯，室内明亮的自然光，安静松弛的高端度假住宅感。' },
+  { id: 'noble_manor', label: '现代庄园客厅', family: 'living_high', brief: '现代庄园客厅：石材壁炉墙，大地色厚重织物窗帘，窗外是修剪整齐的庄园草坪与树林，深棕与暖米为主色，皮质托盘与水晶酒具点缀，稳重私享。' },
+  { id: 'noble_oriental', label: '温润东方融合宅', family: 'living_high', brief: '温润东方融合的宽厅：浅木饰面与米色艺术涂料墙，大窗外庭院竹影，茶几上一套茶具与一盆东方花艺，留白克制、不堆砌，暖色侧光。' },
+  { id: 'noble_salon', label: '高端社交会客宅', family: 'living_high', brief: '用于待客的正式会客宽厅：大板石材背景墙，两侧落地窗透进白天的光，茶几上水晶酒具与托盘，大尺寸地毯撑住沙发体量，体面雅致、有仪式感但不像酒店大堂。' },
+  // ── 室内中 · 绅士：矜贵 卓越 智性 从容，都市天际线 ──
+  { id: 'gent_skyline_dusk', label: '高层天际线客厅 · 黄昏', family: 'living_mid', brief: '高层大平层客厅：整面落地窗外是黄昏的城市天际线，大理石地面，灯带吊顶的暖光与窗外天光交织，米白与暖灰主调，一件金属不规则雕塑点缀。' },
+  { id: 'gent_fireplace', label: '壁炉大平层', family: 'living_mid', brief: '都市大平层客厅：深色石材壁炉墙，炉火微亮，侧面落地窗外是城市公园与远处高楼，大理石地面配几何图案地毯，精致利落。' },
+  { id: 'gent_duplex_night', label: '挑高复式 · 夜景', family: 'living_mid', brief: '挑高复式客厅：双层通高落地窗外是城市夜景灯火，玻璃与金属楼梯，嵌入式灯带勾出空间线条，室内暖光把沙发照亮，高端生活剧场感。' },
+  { id: 'gent_library', label: '书房会客厅', family: 'living_mid', brief: '客厅与书房相连：一整面嵌入式深色木书柜与阅读灯，金属摆件与飞机模型，落地窗外城市楼群，柔和窗光，理性有智性。' },
+  { id: 'gent_blue_salon', label: '蓝调会客厅', family: 'living_mid', brief: '深海蓝调的会客厅：深海蓝天鹅绒落地窗帘，蓝金几何图案地毯，大理石墙面与金属细节，窗外城市天际线，矜贵沉稳。' },
+  { id: 'gent_bar_corner', label: '酒吧角客厅', family: 'living_mid', brief: '带吧台角的都市客厅：一侧大理石吧台与水晶酒具陈列，嵌入式柜体，落地窗外城市景观，灯带暖光，精致生活方式。' },
+  { id: 'gent_day_urban', label: '白天都会客厅', family: 'living_mid', brief: '白天的都市客厅：通透的落地窗外是晴朗的城市天际线，燕麦灰窗帘叠白纱，大理石地面，米白暖灰主调，干净利落、留白充足。' },
+  // ── 室内低 · 美居：暖、松、家 ──
+  { id: 'meiju_lawn_window', label: '草坪落地窗客厅', family: 'living_low', brief: '明亮的家庭客厅：大落地窗外是绿色草坪与树，浅色木地板，白色墙面挂一幅简约装饰画，有机曲线图案的地毯，白纱帘，阳光洒进来，真实可住。' },
+  { id: 'meiju_city_family', label: '城市景观家庭客厅', family: 'living_low', brief: '城市里的家庭客厅：落地窗外是城市楼群，白纱帘加浅棕布帘，浅木地板配曲线形地毯，百褶灯罩落地灯，奶油白与浅灰主调，温馨柔和。' },
+  { id: 'meiju_movie_room', label: '家庭观影客厅', family: 'living_low', brief: '家庭观影客厅：沙发对面是简洁的电视墙（画面里只露出一角），柔和的暖白灯光，沙发上搭一条盖毯，浅木地板与编织地毯，舒适放松。' },
+  { id: 'meiju_tea_time', label: '下午茶客厅', family: 'living_low', brief: '下午茶时光的客厅：茶几上有果盘、茶具和一束鲜花，白墙与浅木家具，窗外午后阳光，焦糖色点缀，生活感强但整洁有序。' },
+  { id: 'meiju_warm_home', label: '温馨家庭客厅', family: 'living_low', brief: '温馨的家庭客厅：边柜上摆着家庭照片相框和绿植，柔和的奶油白与浅木色，一盆龟背竹，波点或曲线图案地毯，亲切自然。' },
+  { id: 'meiju_glass_block', label: '玻璃砖隔断客厅', family: 'living_low', brief: '有玻璃砖隔断墙的现代家庭客厅：玻璃砖透光，浅灰与白色墙面，弧形落地灯，天堂鸟盆栽，浅木地板，明亮通透。' },
+  { id: 'meiju_landscape_wall', label: '大屏风景墙客厅', family: 'living_low', brief: '家庭客厅的一整面墙是巨幅风景画面（雪山湖泊或海岸），另一侧墙是洞洞板置物架摆着书和小物，浅色地毯，轨道射灯，明亮轻松。' }
+];
+
+/** 三档共用的要求：真实住宅，标题区留白 */
+const LIVING_COMMON =
+  '这是真实长期居住的住宅客厅，不是酒店、会所、售楼部、家具展厅或美术馆；饰品最多两三件、有秩序，不堆砌；沙发上方的墙面或窗景留出一块干净区域给海报标题。画面里最多 1 位人物（没有要求就不放人），不要一家几口围坐。';
+
+export const LIVING_TIER_BRIEF: Record<LivingTier, string> = {
+  indoor_high:
+    '背景是贵族系列调性的高端客厅（室内高）：大平层宽厅或别墅客厅，空间宽阔、沉稳、有尊贵感；背景墙用大板石材、木饰面或深色木饰面，地面浅灰木地板或石材配大尺寸地毯；色彩暖米、驼、深棕、咖、暖灰，少量黑金；光线是白天大面积窗光加暖色侧光，照出皮面光泽。' +
+    '禁用：拥挤小户型、廉价亮面、鲜艳撞色、宫廷欧式、酒店大堂、巨型水晶吊灯。' + LIVING_COMMON,
+  indoor_mid:
+    '背景是绅士系列调性的都市精英客厅（室内中）：矜贵、卓越、智性、从容，现代奢华与城市天际线结合；高层大平层，落地窗外是城市景观，大理石地面、嵌入式柜体、灯带吊顶；色彩米白、暖灰、深咖，配藏青或深海蓝与金属银；饰品是金属不规则雕塑、飞机或游艇模型、建筑抽象画、水晶酒具。' +
+    '禁用：乡村碎花、卡通摆件、过多抱枕、杂乱背景、传统中式堆砌。' + LIVING_COMMON,
+  indoor_low:
+    '背景是美居系列调性的温馨家庭客厅（室内低）：中等尺度、真实可住、暖、松、有家的感觉；浅色木地板、白色或浅灰墙面、简约装饰画，曲线或波点图案地毯；色彩奶油白、米、浅灰、浅木色，点缀焦糖、橙、绿或蓝；生活感用盖毯、花器、果盘、绿植、书体现，整洁有序；光线是明亮的白天自然光、柔和阴影。' +
+    '禁用：冷白商务空间、空旷豪宅、深色石材大背景、过度金属、严肃商务人物。' + LIVING_COMMON
+};
+
+/** 加人物时按档位写服装和样貌；动作和人数照现有规则 */
+export const LIVING_TIER_PERSON: Record<LivingTier, string> = {
+  indoor_high: '人物是成熟稳重、气质高雅的成年人，穿米白、驼色或深棕的真丝、羊绒、高支棉衣物，质感好、偏正式',
+  indoor_mid: '人物是 30–50 岁的都市精英，男士穿针织 polo、休闲西装或条纹衬衫，女士穿百褶裙、亚麻西装或粗花呢连衣裙，米白、驼、灰、藏青色系，姿态从容',
+  indoor_low: '人物是年轻家庭里的成年人，穿浅色居家针织衫或棉麻家居服，轻松温和'
+};
+
+/** 每档的时刻（室内光线） */
+export const LIVING_TIMES: Record<LivingTier, Array<{ id: string; brief: string }>> = {
+  indoor_high: [
+    { id: 'lv_high_day', brief: '白天：大面积落地窗光洒进客厅，明亮通透，暖色侧光在皮面上形成柔和高光' },
+    { id: 'lv_high_afternoon', brief: '午后：阳光斜射进来，在地毯和地面上拉出暖色光影，室内层次丰富' },
+    { id: 'lv_high_dusk', brief: '傍晚：窗外天光转暖，室内灯槽与台灯亮起，暖光把沙发照亮，层次分明但不昏暗' }
+  ],
+  indoor_mid: [
+    { id: 'lv_mid_dusk', brief: '黄昏：窗外城市天际线染上暖橙与淡紫，室内灯带暖光，明暗层次清楚，沙发正面被照亮' },
+    { id: 'lv_mid_night', brief: '入夜：窗外城市灯火璀璨，室内嵌入式灯带与落地灯的暖光照亮沙发，沙发清晰明亮、不昏暗' },
+    { id: 'lv_mid_day', brief: '白天：通透的自然窗光，色彩真实，大理石地面有淡淡反光' }
+  ],
+  indoor_low: [
+    { id: 'lv_low_morning', brief: '上午：明亮的自然光从落地窗照进来，白纱帘透光，阴影柔和，色彩清新' },
+    { id: 'lv_low_noon', brief: '中午前后：大面积暖白日光，客厅明亮温暖，不过曝' },
+    { id: 'lv_low_afternoon', brief: '午后：温暖的阳光斜照在地毯和沙发上，氛围放松' }
+  ]
+};
+
+/** 每档的地面与前景（室内） */
+export const LIVING_STAGINGS: Record<LivingTier, SceneStaging[]> = {
+  indoor_high: [
+    { id: 'lv_high_wood_rug', brief: '浅灰色宽板木地板，沙发下一块大尺寸浅灰羊毛地毯，地毯撑得住沙发体量' },
+    { id: 'lv_high_marble_rug', brief: '浅色大理石大板地面，沙发下一块大尺寸暖米色长绒地毯' },
+    { id: 'lv_high_herringbone', brief: '人字拼深色实木地板，沙发下一块带低调几何纹的大地毯' }
+  ],
+  indoor_mid: [
+    { id: 'lv_mid_marble_geo', brief: '大理石地面，沙发下一块藏青与金色几何图案地毯' },
+    { id: 'lv_mid_marble_plain', brief: '浅灰大理石地面，沙发下一块燕麦色素面短绒地毯，干净利落' },
+    { id: 'lv_mid_dark_wood', brief: '深色木地板，沙发下一块灰蓝色调的抽象纹地毯' }
+  ],
+  indoor_low: [
+    { id: 'lv_low_wood_curve', brief: '浅色木地板，沙发下一块有机曲线形状的浅色地毯' },
+    { id: 'lv_low_wood_dots', brief: '浅色木地板，沙发下一块米白底波点或小格纹地毯' },
+    { id: 'lv_low_wood_jute', brief: '浅橡木地板，沙发下一块黄麻编织地毯，温暖有手作感' }
+  ]
+};
+
+/** 每档偏好的机位：贵族要看得出空间体量，美居偏中景平视 */
+const LIVING_FRAMINGS: Record<LivingTier, string[]> = {
+  indoor_high: ['standard', 'wide_env', 'airy'],
+  indoor_mid: ['standard', 'tele', 'wide_env'],
+  indoor_low: ['close', 'standard', 'tele']
+};
 
 export const INDOOR_DIRECTIONS = new Set([
   'future_arch', 'art_gallery', 'warm_arcade', 'valley_window', 'glass_pavilion',
@@ -351,21 +473,24 @@ export const INDOOR_DIRECTIONS = new Set([
 ]);
 
 export function isScenePreference(v: unknown): v is ScenePreference {
-  return v === 'indoor' || v === 'outdoor';
+  return v === 'indoor' || v === 'outdoor' || isLivingTier(v);
 }
 
 export function directionSetting(d: SceneDirection): ScenePreference {
+  const tier = LIVING_TIERS.find(t => TIER_FAMILY[t] === d.family);
+  if (tier) return tier;
   return INDOOR_DIRECTIONS.has(d.id) ? 'indoor' : 'outdoor';
 }
 
 /** 给构思的一句话：候选已经按偏向筛过，这句防模型自己把场景改到另一类 */
 export const SCENE_PREFERENCE_BRIEF: Record<ScenePreference, string> = {
   indoor: '这张背景要在建筑空间里：沙发放在有屋顶或连续结构的建筑内部或廊下（美术馆、拱廊、挑高大平层、中庭、温室、庭院回廊等），透过整面落地窗、拱门、天井或敞开的立面看到远景与天空；不要把沙发放到旷野、草地、沙滩这类纯户外地面上。',
-  outdoor: '这张背景要在户外：沙发放在露天的自然或街景环境里（平台、草地、沙地、水边、山野、花田、海岸、小镇露台等），头顶就是天空，四周没有屋顶和墙；不要放进建筑内部或玻璃房里。'
+  outdoor: '这张背景要在户外：沙发放在露天的自然或街景环境里（平台、草地、沙地、水边、山野、花田、海岸、小镇露台等），头顶就是天空，四周没有屋顶和墙；不要放进建筑内部或玻璃房里。',
+  ...LIVING_TIER_BRIEF
 };
 
 export function findSceneDirection(id: unknown): SceneDirection | undefined {
-  return typeof id === 'string' ? SCENE_DIRECTIONS.find(d => d.id === id) : undefined;
+  return typeof id === 'string' ? SCENE_DIRECTIONS.find(d => d.id === id) || LIVING_DIRECTIONS.find(d => d.id === id) : undefined;
 }
 
 /**
@@ -391,7 +516,11 @@ export function pickSceneDirection(usedIds: string[], random: () => number = Mat
 export function pickSceneCandidates(usedIds: string[], n = 3, random: () => number = Math.random, preference?: ScenePreference): SceneDirection[] {
   const used = new Set(usedIds);
   // 选了背景偏向：只在这一类里轮换（轮完这一类之前同样不重复）
-  const pool = preference ? ROTATION.filter(d => directionSetting(d) === preference) : ROTATION;
+  const pool = isLivingTier(preference)
+    ? LIVING_DIRECTIONS.filter(d => d.family === TIER_FAMILY[preference])
+    : preference
+      ? ROTATION.filter(d => directionSetting(d) === preference)
+      : ROTATION;
   const recentFamilies = new Set(
     usedIds
       .slice(-4)
@@ -502,7 +631,8 @@ function pickRotating<T extends { id: string }>(kind: string, list: T[], userId:
 }
 
 /** 选一个这位用户最近 4 次没用过的时刻，并记下 */
-export function pickSceneTime(userId: string, random: () => number = Math.random): { id: string; brief: string } {
+export function pickSceneTime(userId: string, random: () => number = Math.random, preference?: ScenePreference): { id: string; brief: string } {
+  if (isLivingTier(preference)) return pickRotating(`time_${preference}`, LIVING_TIMES[preference], userId, 1, random);
   return pickRotating('time', SCENE_TIMES, userId, 4, random);
 }
 
@@ -527,7 +657,8 @@ export const SCENE_STAGINGS: SceneStaging[] = [
 ];
 
 export function findSceneStaging(id: unknown): SceneStaging | undefined {
-  return typeof id === 'string' ? SCENE_STAGINGS.find(s => s.id === id) : undefined;
+  if (typeof id !== 'string') return undefined;
+  return SCENE_STAGINGS.find(s => s.id === id) || LIVING_TIERS.map(t => LIVING_STAGINGS[t].find(s => s.id === id)).find(Boolean);
 }
 
 /** 选一个这位用户最近 4 次没用过的地面与前景，并记下 */
@@ -535,6 +666,7 @@ export function findSceneStaging(id: unknown): SceneStaging | undefined {
 const OUTDOOR_ONLY_STAGINGS = new Set(['native_ground', 'gravel_moss']);
 
 export function pickSceneStaging(userId: string, alsoUsed: string[] = [], random: () => number = Math.random, preference?: ScenePreference): SceneStaging {
+  if (isLivingTier(preference)) return pickRotating(`staging_${preference}`, LIVING_STAGINGS[preference], userId, 1, random, alsoUsed);
   const list = preference === 'indoor' ? SCENE_STAGINGS.filter(s => !OUTDOOR_ONLY_STAGINGS.has(s.id)) : SCENE_STAGINGS;
   return pickRotating('staging', list, userId, preference === 'indoor' ? 3 : 4, random, alsoUsed);
 }
@@ -576,7 +708,11 @@ export function findSceneFraming(id: unknown): SceneFraming | undefined {
 }
 
 /** 选一个这位用户最近 3 次没用过的机位，并记下 */
-export function pickSceneFraming(userId: string, alsoUsed: string[] = [], random: () => number = Math.random): SceneFraming {
+export function pickSceneFraming(userId: string, alsoUsed: string[] = [], random: () => number = Math.random, preference?: ScenePreference): SceneFraming {
+  if (isLivingTier(preference)) {
+    const list = SCENE_FRAMINGS.filter(f => LIVING_FRAMINGS[preference].includes(f.id));
+    return pickRotating(`framing_${preference}`, list, userId, 1, random, alsoUsed);
+  }
   return pickRotating('framing', SCENE_FRAMINGS, userId, 3, random, alsoUsed);
 }
 

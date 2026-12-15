@@ -119,16 +119,25 @@ export interface PosterPromptTag {
  * 4/3 产品海报出图后给的“提示词标签”：点一下把一句写好的修改要求填进输入框，引导用户继续调整。
  * 功能位打开的沙发要有人物：出图时没加上人物就把“加入人物”放第一个。
  */
+/** 室内高 / 中 / 低（贵族 / 绅士 / 美居）加人物时的服装与样貌，和服务端 LIVING_TIER_PERSON 同一套 */
+export const LIVING_TIER_DRESS: Record<string, string> = {
+  indoor_high: '成熟稳重的成年人，穿米白或驼色的真丝、羊绒衣物，质感好',
+  indoor_mid: '30–50 岁的都市精英，穿针织 polo 或休闲西装（女士穿亚麻西装或百褶裙），米白、驼、灰、藏青色系',
+  indoor_low: '年轻家庭里的成年人，穿浅色居家针织衫或棉麻家居服'
+};
+
 export function posterPromptTags(tp: any): PosterPromptTag[] {
   if (tp?.template !== 'A') return [];
   const concept = tp.concept || {};
   const tags: PosterPromptTag[] = [];
   if (!concept.person) {
+    // 室内高 / 中 / 低的海报：动作照旧，服装和样貌按系列调性
+    const dress = LIVING_TIER_DRESS[concept.livingTier as string] || '穿着简洁';
     tags.push({
       label: concept.functionOpen ? '加入人物（功能位）' : '加入人物',
       text: concept.functionOpen
-        ? '调整这张画面：加入一位模特，半躺在沙发打开的功能位那个座位的正中，双腿放在这个座位的脚托上，穿着简洁、姿态自然；人物身边不放抱枕，不要挡住扶手和沙发轮廓'
-        : '调整这张画面：加入一位模特自然地坐在沙发某一个座位的正中，穿着简洁；人物身边不放抱枕，不要挡住扶手和沙发轮廓'
+        ? `调整这张画面：加入一位模特，半躺在沙发打开的功能位那个座位的正中，双腿放在这个座位的脚托上，${dress}、姿态自然；人物身边不放抱枕，不要挡住扶手和沙发轮廓`
+        : `调整这张画面：加入一位模特自然地坐在沙发某一个座位的正中，${dress}；人物身边不放抱枕，不要挡住扶手和沙发轮廓`
     });
   } else {
     tags.push({ label: '换一位人物', text: '调整这张画面：把人物换成（写明性别、年龄、穿着和动作），姿态自然，不要挡住扶手' });

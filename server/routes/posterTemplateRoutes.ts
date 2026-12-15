@@ -1,3 +1,4 @@
+import { isLivingTier, isScenePreference, LIVING_TIER_TABLE_SERIES, LivingTier } from '../services/posterTemplate/sceneDirections';
 import { Router, Response } from 'express';
 import sharp from 'sharp';
 import { AuthenticatedRequest } from '../types';
@@ -178,7 +179,8 @@ router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
       reference = { data: small.toString('base64'), mimeType: 'image/jpeg' };
     }
     // 产品节点选了茶几配套系列（贵族 / 绅士 / 美居）：把这个系列的真实茶几拼成目录图，让模型按沙发款式挑一款
-    const tableSeries = req.body?.tableSeries;
+    // 背景偏向选了室内高 / 中 / 低、节点又没选茶几系列：默认用这档对应的系列（贵族 / 绅士 / 美居）
+    const tableSeries = req.body?.tableSeries || (isLivingTier(req.body?.scenePreference) && !req.body?.forceDual ? LIVING_TIER_TABLE_SERIES[req.body.scenePreference as LivingTier] : undefined);
     const tableCatalog = isCoffeeTableSeries(tableSeries) && catalogTablesOf(tableSeries).length
       ? { series: tableSeries, items: catalogTablesOf(tableSeries), sheet: { data: (await buildCatalogSheet(tableSeries)).toString('base64'), mimeType: 'image/jpeg' } }
       : undefined;
@@ -194,7 +196,7 @@ router.post('/concept', async (req: AuthenticatedRequest, res: Response) => {
         planContext: typeof planContext === 'string' ? planContext.slice(0, 1500) : undefined,
         used: usedConcepts,
         canvasUsed: sanitizeCanvasUsed(req.body?.canvasUsed),
-        ...(req.body?.scenePreference === 'indoor' || req.body?.scenePreference === 'outdoor' ? { scenePreference: req.body.scenePreference } : {}),
+        ...(isScenePreference(req.body?.scenePreference) ? { scenePreference: req.body.scenePreference } : {}),
         detailCount: clampDetailCount(req.body?.detailCount),
         detailPhotoCount: Math.max(0, Math.min(MAX_DETAIL_CELLS, Math.round(Number(req.body?.detailPhotoCount) || 0))),
         // 产品节点里录入的标题 / 正文：原样上海报，没录入的才由模型写

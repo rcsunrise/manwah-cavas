@@ -2,7 +2,7 @@ import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
-import { findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, PRODUCT_ANGLE_RULE, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
+import { directionSetting, isLivingTier, LIVING_TIER_BRIEF, LIVING_TIER_PERSON, LivingTier, findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, PRODUCT_ANGLE_RULE, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
 import { pillowSeatLine, ProductState, productStatePromptLines, tableSpotLine } from './productState';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
@@ -225,6 +225,8 @@ export interface PosterConcept {
   staging?: string;
   /** 本次机位与构图（SCENE_FRAMINGS） */
   framing?: string;
+  /** 背景偏向选了室内高 / 中 / 低（贵族 / 绅士 / 美居调性的真实客厅）：出图按客厅写，人物服装按档位 */
+  livingTier?: LivingTier;
 }
 
 /** 整张画布（所有产品）出过的海报：场景、地面、机位、命名都避开，画布存着，服务重启也不丢 */
@@ -554,6 +556,16 @@ function pillowConceptRule(input: PosterConceptInput): string {
   return `先看产品图：如果是单椅（只有一个座位，如单人沙发、功能单椅、休闲椅），画面里不放抱枕、靠垫或毯子，props 和 scene 里都不要写抱枕，singleSeat 输出 true；两个及以上座位的沙发才放：${PILLOW_RULE}`;
 }
 
+/** 室内高 / 中 / 低：场景这一步按真实住宅客厅写（替换“开阔大场景、不能是客厅”那一套） */
+function livingSceneSteps(tier: LivingTier): string {
+  return `4. 场景：这张海报的背景是一间真实住宅客厅，按下面的[背景偏向]调性来。从意象推出下面五样，缺一不可：
+   - 空间主体：客厅的户型与背景墙（材质、颜色、线条），以及落地窗或高窗；背景墙和窗景占据画面上半部，有纵深，不是一面平墙贴图。
+   - 窗景：窗外的景观（江景、山林、城市天际线、草坪等，按候选场景），给画面纵深。
+   - 配色：空间 2–3 个主色，按调性来，说明和产品色是“呼应”还是“对比”。
+   - 时间与光线：按[本次时刻与天气]写；主光照亮沙发，沙发是画面里最清楚、最亮的主体（傍晚或夜景时用室内灯光把沙发照亮）。
+   - 调性：${LIVING_TIER_BRIEF[tier]}`;
+}
+
 export function buildConceptPrompt(input: PosterConceptInput): string {
   return `你是家具品牌的电商海报创意总监。请为下面这款产品构思一张 4:3 单屏产品主视觉海报的概念。
 ${imageOrderBlock(input)}
@@ -573,15 +585,15 @@ ${input.planContext ? `\n[已有企划参考]\n${input.planContext}\n` : ''}${hi
 1. 选场景：按“创意切入角度”，从上面的候选场景里挑一个和这个卖点最有关系的，并想清楚卖点和场景的联系（一句话能说出来）。
 2. 命名：两个汉字（用户另有要求时按用户的，最多四个字），有画面感和情绪，从卖点和场景出发。避开“云栖、栖云、云舒、暖阳”这类用滥了的词。
 3. 意象：名字对应的画面意象，一句话。
-4. 场景：这是一张大场景海报，背景是灵魂，必须开阔、壮观、有纵深，不能是封闭的室内房间或“一间好看的客厅”。从意象推出下面五样，缺一不可：
+${isLivingTier(input.scenePreference) ? livingSceneSteps(input.scenePreference) : `4. 场景：这是一张大场景海报，背景是灵魂，必须开阔、壮观、有纵深，不能是封闭的室内房间或“一间好看的客厅”。从意象推出下面五样，缺一不可：
    - 标志性主体：一个大尺度、一眼能记住的主体，占据画面上半部——可以是建筑结构（巨型弧形天井、连续拱廊、悬挑露台），也可以是壮阔的自然地貌（沙丘风纹、峡谷岩壁、冰川断面、层叠梯田、云海山尖、银河极光）。
    - 远景：一直延伸到地平线或天空的风景，提供纵深。
    - 配色：场景 2–3 个主色，说明和产品色是“呼应”还是“对比”。
-   - 时间与光线：整体明亮通透，选白天的明亮时段（清晨柔光、上午或正午天光、午后斜光、日落前的暖光），主光要照亮沙发，要有光斑、倒影、轮廓光这类光效。不要夜景、星空、暗黑或低调光的画面，沙发必须是画面里最清楚的主体。
+   - 时间与光线：整体明亮通透，选白天的明亮时段（清晨柔光、上午或正午天光、午后斜光、日落前的暖光），主光要照亮沙发，要有光斑、倒影、轮廓光这类光效。不要夜景、星空、暗黑或低调光的画面，沙发必须是画面里最清楚的主体。`}
    - 道具呼应：茶几（按下面的茶几要求）、一件摆件、地毯或地面材质、抱枕的图案（单椅不放抱枕，见下），都要和名字、场景同一套语言；props 里写清茶几的材质和造型，以及抱枕的颜色和图案。
    - 抱枕：${pillowConceptRule(input)}
    - 茶几：${tableRuleFor(input).split('\n').join('\n     ')}
-   - 人物：默认画面里不要人物，person 输出空字符串（功能位打开也不加人）。只有用户要求里明确要人物 / 模特时，才安排一位人物正在使用沙发（半躺放松，穿着简洁，姿态自然），写进 person。
+   - 人物：默认画面里不要人物，person 输出空字符串（功能位打开也不加人）。只有用户要求里明确要人物 / 模特时，才安排一位人物正在使用沙发（半躺放松，穿着简洁，姿态自然），写进 person。${isLivingTier(input.scenePreference) ? `只放 1 位人物，${LIVING_TIER_PERSON[input.scenePreference]}。` : ''}
 5. 标杆案例（学方法，不要照抄）：
    - 银弧（造型呼应）：取自柔和弧面 → 弧形银色未来建筑天井、蓝天白云、不锈钢弧形茶几
    - 晴岚（情绪意境）：取自柔和的浅灰绿色 → 清晨山谷的玻璃平台，薄雾散开，阳光照亮草坡
@@ -828,6 +840,7 @@ export function sanitizeConcept(raw: any): PosterConcept {
     sceneDirection: findSceneDirection(raw?.sceneDirection)?.id,
     staging: findSceneStaging(raw?.staging)?.id,
     framing: findSceneFraming(raw?.framing)?.id,
+    livingTier: isLivingTier(raw?.livingTier) ? raw.livingTier : undefined,
     angle: findCreativeAngle(raw?.angle)?.id,
     tableStyle: findCoffeeTableStyle(raw?.tableStyle)?.id || findCatalogTable(raw?.tableStyle)?.id,
     sellingPoint: cut(raw?.sellingPoint, 40, ''),
@@ -875,10 +888,10 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
   const candidates =
     input.sceneCandidates ||
     (input.sceneDirection || hasSceneSource ? undefined : pickSceneCandidates([...usedIds, ...recentSceneDirections(userId)], 3, Math.random, preference));
-  const sceneTime = input.sceneTime || (hasSceneSource ? undefined : pickSceneTime(userId).brief);
+  const sceneTime = input.sceneTime || (hasSceneSource ? undefined : pickSceneTime(userId, Math.random, preference).brief);
   // 地面和机位：参考图自带构图时不轮换；用户只说了场景仍然轮换（场景不等于地面和机位）
   const sceneStaging = input.sceneStaging || (input.referenceImage ? undefined : pickSceneStaging(userId, ids(canvas.map(u => u.staging)), Math.random, preference));
-  const sceneFraming = input.sceneFraming || (input.referenceImage ? undefined : pickSceneFraming(userId, ids(canvas.map(u => u.framing))));
+  const sceneFraming = input.sceneFraming || (input.referenceImage ? undefined : pickSceneFraming(userId, ids(canvas.map(u => u.framing)), Math.random, preference));
   const avoidNameChars = input.avoidNameChars || overusedNameChars(userId, ids(canvas.map(u => u.name)));
   const release = candidates ? reserveSceneCandidates(userId, candidates.map(c => c.id)) : undefined;
   let chosen: string | undefined;
@@ -887,6 +900,7 @@ export async function generatePosterConcept(input: PosterConceptInput, userId = 
     chosen = concept.sceneDirection;
     if (sceneStaging) concept.staging = sceneStaging.id;
     if (sceneFraming && concept.layout !== 'dual') concept.framing = sceneFraming.id;
+    if (isLivingTier(preference) && concept.layout !== 'dual') concept.livingTier = preference;
     if (!input.fixedCopy?.name) rememberPosterName(userId, concept.name);
     return concept;
   } finally {
@@ -1111,6 +1125,16 @@ export const HERO_PERSON_BODY_RULE =
   '脚踏只有产品图里那一个，人物双腿放在它上面；不要再画第二层脚踏、重叠的脚踏轮廓或多出来的支架。';
 
 /** 模板 A 主场景的出图提示词：只画主场景，给标题留白，不画文字和细节小窗 */
+/** 室内高 / 中 / 低的主场景背景要求（替换“开阔大场景、不能是客厅”） */
+function livingHeroBlock(tier: LivingTier): string {
+  return `[背景：真实住宅客厅]
+${LIVING_TIER_BRIEF[tier]}
+画面分三层：前景（地毯边缘、茶几与少量道具）、中景（沙发）、远景（背景墙、落地窗与窗外景观），有空间纵深，不是一面平墙贴图。
+沙发是画面里最清楚、最亮眼的主体，细节一眼看得清；傍晚或夜景时用室内灯光把沙发照亮，不要让沙发陷在阴影里。
+色彩按调性来，有主次和冷暖层次；光线有方向，带自然的光影与材质反光。
+`;
+}
+
 export function buildTemplateAHeroPrompt(
   concept: PosterConcept,
   dna?: any,
@@ -1127,6 +1151,9 @@ export function buildTemplateAHeroPrompt(
   const clean = (t: string) => (hasEffects ? stripEffectMentions(t) : t);
   const catalogTable = findCatalogTable(concept.tableStyle);
   const other = concept.titleSide === 'right' ? '左' : '右';
+  // 室内高 / 中 / 低：按真实客厅写背景和标题区，人物服装按档位（旧概念没记 livingTier 就看场景方向属于哪档）
+  const dirSetting = findSceneDirection(concept.sceneDirection);
+  const tier: LivingTier | undefined = concept.livingTier || (dirSetting && isLivingTier(directionSetting(dirSetting)) ? (directionSetting(dirSetting) as LivingTier) : undefined);
   // 旧概念没有机位记录：按标准机位（角度一律跟产品图）
   const framing = findSceneFraming(concept.framing) || findSceneFraming('standard')!;
   const staging = findSceneStaging(concept.staging);
@@ -1169,12 +1196,12 @@ ${
   }[场景]
 ${stripTableOffset(clean(pillowText(concept.scene)))}
 ${sceneLines.length ? '\n' + sceneLines.join('\n') + '\n' : ''}
-[背景是这张图的重点]
+${tier ? livingHeroBlock(tier) : `[背景是这张图的重点]
 这是一张开阔的大场景海报：背景不能是一面平墙、封闭的室内房间或普通客厅。标志性主体（建筑结构或自然地貌）要大、要占据画面上半部，并向远处延伸出纵深；一直能看到地平线或天空。
 画面分三层：前景（地面、地毯边缘或道具，可有少量虚化的植物、水面、沙砾）、中景（沙发）、远景（标志性主体与风景）。
 整体明亮通透：白天的明亮光线，主光照亮沙发，沙发是画面里最清楚、最亮眼的主体，细节一眼看得清；不要夜景、星空、暗黑或低调光，不要让沙发陷在阴影里。
 色彩饱满、有主次和冷暖对比，不要整张图一个灰调；光线有方向、有层次，带光斑、倒影或轮廓光。
-
+`}
 [构图]
 横幅 16:9，${framing.camera}。
 参考图中的沙发是画面唯一主角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 ${framing.width}；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。
@@ -1186,8 +1213,8 @@ ${!pillows ? NO_PILLOW_RULE : onePillow ? singlePillowRule(pillowSeatLine(opts.p
 ${catalogTable ? catalogTableHeroRule(catalogTable, singleSeat) : coffeeTableRule(findCoffeeTableStyle(concept.tableStyle), tablePlacement(singleSeat))}
 ${!singleSeat && tableSpotLine(opts.productState) ? tableSpotLine(opts.productState) + '\n' : ''}茶几的位置以这里的摆放规则为准，上面场景描述里关于茶几位置的说法不算数。
 茶几上的花器、绿植要低矮，放在茶几远离扶手的一侧；画面里任何花瓶、绿植、枝叶都不能挡在沙发两侧扶手前面，两只扶手要完整露出。
-${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透视窗、按摩球、热浪、波纹、箭头、图标会在后期用矢量图形叠加：画面里一律不要画这些，也不要把沙发画成剖面或半透明；沙发外观、靠背、座位和脚踏的形状与产品图完全一致。\n' : ''}${concept.person ? `[人物] ${clean(concept.person)}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。${HERO_PERSON_BODY_RULE}` : '画面里不要出现人物。'}
-画面${side}上方（约画面宽度 40%、高度 40% 的区域）后期要排版标题：这里是天空、远景或结构的大曲面，明暗均匀，不放植物、树枝、灯具、密集的小物件和强高光点（植物只能放在画面另一侧或前景角落）；但不要画成一面空墙。
+${hasEffects ? '[功能示意不要画] 按摩、加热、律动等功能的透视窗、按摩球、热浪、波纹、箭头、图标会在后期用矢量图形叠加：画面里一律不要画这些，也不要把沙发画成剖面或半透明；沙发外观、靠背、座位和脚踏的形状与产品图完全一致。\n' : ''}${concept.person ? `[人物] ${clean(concept.person)}。人物比例真实、姿态自然放松，正在使用沙发打开的功能位；不要挡住扶手和沙发的整体轮廓。${tier ? `画面里只有这 1 位人物；${LIVING_TIER_PERSON[tier]}。` : ''}${HERO_PERSON_BODY_RULE}` : '画面里不要出现人物。'}
+画面${side}上方（约画面宽度 40%、高度 40% 的区域）后期要排版标题：${tier ? '这里是背景墙上一块干净的墙面、垂下的窗帘，或落地窗上部只有天空的部分（这块区域里不要出现楼群、山体、窗框竖线和柜子格子）' : '这里是天空、远景或结构的大曲面'}，明暗均匀，不放植物、树枝、灯具、挂画、密集的小物件和强高光点（植物只能放在画面另一侧或前景角落）；但不要画成一面空墙。
 商业中画幅相机质感，材质和光影像真实摄影。
 
 [产品一致性，最重要]

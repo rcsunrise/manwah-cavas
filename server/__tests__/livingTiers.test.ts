@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  directionSetting,
+  findSceneDirection,
+  findSceneStaging,
+  LIVING_DIRECTIONS,
+  LIVING_STAGINGS,
+  LIVING_TIERS,
+  LIVING_TIMES,
+  pickSceneCandidates,
+  pickSceneFraming,
+  pickSceneStaging,
+  pickSceneTime,
+  resetSceneMemory
+} from '../services/posterTemplate/sceneDirections';
+import { buildConceptPrompt, buildTemplateAHeroPrompt, sanitizeConcept } from '../services/posterTemplate/posterConcept';
+import { isScenePreferenceValue, LIVING_TIER_OPTIONS } from '../../src/types/creativeCanvas';
+import { posterPromptTags } from '../../src/utils/posterRegen';
+
+describe('背景偏向：室内高 / 中 / 低', () => {
+  beforeEach(() => resetSceneMemory());
+
+  it('每档 7–8 个方向，id 不重复，都能找回并认出档位', () => {
+    for (const tier of LIVING_TIERS) {
+      const list = LIVING_DIRECTIONS.filter(d => directionSetting(d) === tier);
+      expect(list.length).toBeGreaterThanOrEqual(7);
+    }
+    expect(new Set(LIVING_DIRECTIONS.map(d => d.id)).size).toBe(LIVING_DIRECTIONS.length);
+    expect(directionSetting(findSceneDirection('gent_skyline_dusk')!)).toBe('indoor_mid');
+  });
+
+  it('选了某档只在这档里轮换，整档轮完之前不重复；不限不会出客厅', () => {
+    for (const tier of LIVING_TIERS) {
+      const used: string[] = [];
+      const total = LIVING_DIRECTIONS.filter(d => directionSetting(d) === tier).length;
+      for (let i = 0; i < total; i++) {
+        const c = pickSceneCandidates(used, 3, Math.random, tier);
+        expect(c.every(d => directionSetting(d) === tier)).toBe(true);
+        expect(used).not.toContain(c[0].id);
+        used.push(c[0].id);
+      }
+    }
+    for (let i = 0; i < 20; i++) expect(pickSceneCandidates([], 3).some(d => d.family.startsWith('living_'))).toBe(false);
+  });
+
+  it('时刻、地面、机位按档位轮换', () => {
+    expect(LIVING_TIMES.indoor_mid.map(t => t.id)).toContain(pickSceneTime('u', Math.random, 'indoor_mid').id);
+    const st = pickSceneStaging('u', [], Math.random, 'indoor_low');
+    expect(LIVING_STAGINGS.indoor_low.map(s => s.id)).toContain(st.id);
+    expect(findSceneStaging(st.id)?.id).toBe(st.id);
+    for (let i = 0; i < 6; i++) expect(['close', 'standard', 'tele']).toContain(pickSceneFraming('u', [], Math.random, 'indoor_low').id);
+  });
+
+  it('构思和主场景提示词按真实客厅写，人物服装按档位', () => {
+    const candidates = LIVING_DIRECTIONS.filter(d => d.family === 'living_high').slice(0, 3);
+    const cp = buildConceptPrompt({ scenePreference: 'indoor_high', sceneCandidates: candidates } as any);
+    expect(cp).toContain('真实住宅客厅');
+    expect(cp).toContain('贵族系列调性');
+    expect(cp).not.toContain('不能是封闭的室内房间');
+
+    const hero = buildTemplateAHeroPrompt(sanitizeConcept({ name: '静川', livingTier: 'indoor_mid', person: '一位男士半躺在打开的功能位上' }));
+    expect(hero).toContain('[背景：真实住宅客厅]');
+    expect(hero).not.toContain('背景不能是一面平墙');
+    expect(hero).toContain('都市精英');
+    // 旧概念没记 livingTier：按场景方向认出档位
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '静川', sceneDirection: 'meiju_tea_time' }))).toContain('美居系列调性');
+    expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '晴拥' }))).toContain('背景不能是一面平墙');
+  });
+
+  it('前端选项和服务端一致；加入人物按钮带上档位服装', () => {
+    expect(LIVING_TIER_OPTIONS.map(o => o.id)).toEqual(LIVING_TIERS);
+    expect(LIVING_TIERS.every(isScenePreferenceValue)).toBe(true);
+    const tag = posterPromptTags({ template: 'A', concept: { functionOpen: true, livingTier: 'indoor_low' } })[0];
+    expect(tag.text).toContain('居家针织衫');
+  });
+});

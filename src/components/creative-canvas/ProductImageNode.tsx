@@ -14,7 +14,7 @@ import {
   Plus,
   Minus
 } from 'lucide-react';
-import { ProductImageNodeData, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, COFFEE_TABLE_SERIES_OPTIONS, SCENE_PREFERENCE_OPTIONS } from '../../types/creativeCanvas';
+import { ProductImageNodeData, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, COFFEE_TABLE_SERIES_OPTIONS, SCENE_PREFERENCE_OPTIONS, LIVING_TIER_OPTIONS } from '../../types/creativeCanvas';
 import { toThumbnailUrl } from '../../utils/thumbnailUrl';
 import { POSTER_COPY_LIMITS, detailSlotsOf } from '../../utils/posterCopy';
 
@@ -390,30 +390,35 @@ export const ProductImageNode: React.FC<NodeProps> = ({ data, selected }) => {
           </div>
         )}
 
-        {/* 4/3 产品海报的背景偏向：室内建筑 / 户外，不限就两类都轮换 */}
+        {/* 4/3 产品海报的背景偏向：建筑景观 / 户外 / 室内高中低，不限就建筑景观和户外都轮换 */}
         {nodeData?.onScenePreferenceChange && nodeData?.imageUrl && (
           <div className="mt-2 flex items-center gap-2" onClick={e => e.stopPropagation()}>
             <span className="text-[10px] font-bold text-[#2C2A29] shrink-0" title="生成 4/3 产品海报时，背景只在所选的一类场景里轮换；对话要求里写了具体场景时以要求为准">
               背景偏向
             </span>
-            <div className="nodrag flex flex-1 rounded-lg border border-[#E5E0D8] overflow-hidden">
-              {SCENE_PREFERENCE_OPTIONS.map(opt => {
-                const active = (nodeData.scenePreference || '') === opt.id;
-                return (
-                  <button
-                    key={opt.id || 'any'}
-                    type="button"
-                    title={opt.title}
-                    aria-pressed={active}
-                    onClick={() => nodeData.onScenePreferenceChange?.(opt.id)}
-                    className={`flex-1 py-1 text-[10px] font-bold transition-colors ${
-                      active ? 'bg-[#B28C5A] text-white' : 'bg-white text-stone-500 hover:bg-[#F9F5EF]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+            {/* 第一排：不限 / 建筑景观 / 户外；第二排“室内档次”：室内高 / 中 / 低（贵族 / 绅士 / 美居调性的真实客厅）。两排只能选一个 */}
+            <div className="nodrag flex flex-1 flex-col gap-1">
+              {[SCENE_PREFERENCE_OPTIONS, LIVING_TIER_OPTIONS].map((group, gi) => (
+                <div key={gi} className="flex rounded-lg border border-[#E5E0D8] overflow-hidden">
+                  {group.map(opt => {
+                    const active = (nodeData.scenePreference || '') === opt.id;
+                    return (
+                      <button
+                        key={opt.id || 'any'}
+                        type="button"
+                        title={opt.title}
+                        aria-pressed={active}
+                        onClick={() => nodeData.onScenePreferenceChange?.(opt.id)}
+                        className={`flex-1 py-1 text-[10px] font-bold transition-colors ${
+                          active ? 'bg-[#B28C5A] text-white' : 'bg-white text-stone-500 hover:bg-[#F9F5EF]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           </div>
         )}

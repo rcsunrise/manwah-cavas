@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { postPosterJson } from '../utils/posterJob';
 import { Node, Edge, useNodesState, useEdgesState } from '@xyflow/react';
 import { CreativeProject, ProductVisualDNA, AgentRun, ImageAttachment } from '../types';
-import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, ProductPosterCopy } from '../types/creativeCanvas';
+import { LocalAssetItem, DETAIL_SLOTS_MIN, DETAIL_SLOTS_MAX, ProductPosterCopy, isScenePreferenceValue } from '../types/creativeCanvas';
 import { deltaE, findAssetByKeyword, pickBestSource, pickPaletteSwatches, textileColorTarget, TEXTILE_MAX_SECONDARY, getPanelSecondaries } from '../utils/textilePalette';
 import { newLayoutSeed, pickTextileLayoutStyles, textileLayoutName } from '../utils/textileLayoutStyles';
 import { compressImageForUpload } from '../utils/imageCompress';
@@ -3662,7 +3662,7 @@ export function useCreativeCanvasWorkspace(
         detailPhotoCount: detailPhotos.length,
         ...(fixedCopy ? { fixedCopy } : {}),
         ...(tableSeries && !singleChair ? { tableSeries } : {}),
-        ...(scenePreference === 'indoor' || scenePreference === 'outdoor' ? { scenePreference } : {}),
+        ...(isScenePreferenceValue(scenePreference) ? { scenePreference } : {}),
         ...(forceDual ? { forceDual } : {})
       });
       const secondImage = concept.layout === 'dual' && concept.secondProduct ? attachments[concept.secondProduct - 1] : undefined;
