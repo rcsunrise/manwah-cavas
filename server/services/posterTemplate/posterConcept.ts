@@ -2,7 +2,7 @@ import type { DetailTarget } from './detailCrop';
 import type { TitleSide } from './templateA';
 import { CHAT_FALLBACK_MODELS, chatCompletionText } from './chatFallback';
 import { COPY_TONE, INSPIRATION_RULE, SOFA_EYE, SUBTITLE_RULE, detailDescRule, detailTitleRule } from './sofaCopyStyle';
-import { directionSetting, isLivingTier, LIVING_TIER_BRIEF, LIVING_TIER_PERSON, LivingTier, findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, PRODUCT_ANGLE_RULE, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
+import { directionSetting, isLivingTier, LIVING_TIER_BRIEF, LIVING_TIER_PERSON, LIVING_TIER_SCALE, LivingTier, findSceneDirection, findSceneFraming, findSceneStaging, hintNamesScene, PRODUCT_ANGLE_RULE, isScenePreference, namesCollide, overusedNameChars, pickSceneCandidates, pickSceneFraming, pickSceneStaging, pickSceneTime, recentSceneDirections, rememberPosterName, rememberSceneDirection, reserveSceneCandidates, SCENE_PREFERENCE_BRIEF, SceneDirection, SceneFraming, ScenePreference, SceneStaging } from './sceneDirections';
 import { pillowSeatLine, ProductState, productStatePromptLines, tableSpotLine } from './productState';
 import { CreativeAngle, findCreativeAngle, pickCreativeAngle } from './creativeAngles';
 import { CONCEPT_TABLE_PLACEMENT, coffeeTableCandidatesRule, coffeeTableRule, CoffeeTableStyle, findCoffeeTableStyle, pickCoffeeTableCandidates, stripTableOffset, tablePlacement } from './coffeeTables';
@@ -563,7 +563,8 @@ function livingSceneSteps(tier: LivingTier): string {
    - 窗景：窗外的景观（江景、山林、城市天际线、草坪等，按候选场景），给画面纵深。
    - 配色：空间 2–3 个主色，按调性来，说明和产品色是“呼应”还是“对比”。
    - 时间与光线：按[本次时刻与天气]写；主光照亮沙发，沙发是画面里最清楚、最亮的主体（傍晚或夜景时用室内灯光把沙发照亮）。
-   - 调性：${LIVING_TIER_BRIEF[tier]}`;
+   - 调性：${LIVING_TIER_BRIEF[tier]}
+   - ${LIVING_TIER_SCALE[tier].rule}`;
 }
 
 export function buildConceptPrompt(input: PosterConceptInput): string {
@@ -1129,6 +1130,7 @@ export const HERO_PERSON_BODY_RULE =
 function livingHeroBlock(tier: LivingTier): string {
   return `[背景：真实住宅客厅]
 ${LIVING_TIER_BRIEF[tier]}
+${LIVING_TIER_SCALE[tier].rule}
 画面分三层：前景（地毯边缘、茶几与少量道具）、中景（沙发）、远景（背景墙、落地窗与窗外景观），有空间纵深，不是一面平墙贴图。
 沙发是画面里最清楚、最亮眼的主体，细节一眼看得清；傍晚或夜景时用室内灯光把沙发照亮，不要让沙发陷在阴影里。
 色彩按调性来，有主次和冷暖层次；光线有方向，带自然的光影与材质反光。
@@ -1204,7 +1206,7 @@ ${tier ? livingHeroBlock(tier) : `[背景是这张图的重点]
 `}
 [构图]
 横幅 16:9，${framing.camera}。
-参考图中的沙发是画面唯一主角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 ${framing.width}；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。
+参考图中的沙发是画面唯一主角，整体完整入画、不裁切，位于画面中部略偏${other}，宽度约占画面的 ${tier ? LIVING_TIER_SCALE[tier].width : framing.width}；沙发顶部不高于画面高度的 42%，底边在 72%–80% 处，上方留出足够的空间展示结构与远景。
 ${PRODUCT_ANGLE_RULE}
 ${staging ? `地面与前景：${staging.brief}。` : '沙发下有地毯或与场景相配的地面，'}${!pillows ? '沙发上不放抱枕、靠垫或毯子。' : onePillow ? '沙发上只放 1 个抱枕。' : '沙发上摆一对同款抱枕。'}
 [抱枕]

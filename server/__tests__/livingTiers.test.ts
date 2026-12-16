@@ -51,6 +51,9 @@ describe('背景偏向：室内高 / 中 / 低', () => {
     expect(LIVING_STAGINGS.indoor_low.map(s => s.id)).toContain(st.id);
     expect(findSceneStaging(st.id)?.id).toBe(st.id);
     for (let i = 0; i < 6; i++) expect(['close', 'standard', 'tele']).toContain(pickSceneFraming('u', [], Math.random, 'indoor_low').id);
+    // 室内中不用长焦（沙发塞满、天花压低），贵族只用退远的机位
+    for (let i = 0; i < 6; i++) expect(['standard', 'wide_env']).toContain(pickSceneFraming('u', [], Math.random, 'indoor_mid').id);
+    for (let i = 0; i < 6; i++) expect(['wide_env', 'airy']).toContain(pickSceneFraming('u', [], Math.random, 'indoor_high').id);
   });
 
   it('构思和主场景提示词按真实客厅写，人物服装按档位', () => {
@@ -64,6 +67,8 @@ describe('背景偏向：室内高 / 中 / 低', () => {
     expect(hero).toContain('[背景：真实住宅客厅]');
     expect(hero).not.toContain('背景不能是一面平墙');
     expect(hero).toContain('都市精英');
+    expect(hero).toContain('44%–52%');
+    expect(hero).toContain('露出天花');
     // 旧概念没记 livingTier：按场景方向认出档位
     expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '静川', sceneDirection: 'meiju_tea_time' }))).toContain('美居系列调性');
     expect(buildTemplateAHeroPrompt(sanitizeConcept({ name: '晴拥' }))).toContain('背景不能是一面平墙');
