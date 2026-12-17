@@ -1174,11 +1174,10 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
     }
   }, [primaryScenePhotoProductId]);
 
-  // 极简换景：A00 母版定稿后自动「清除家具」生成空场景，作为一个新版本放进 A00 生成记录；
+  // 极简换景：A00 母版可手动「清除家具」生成空场景（不自动触发），作为一个新版本放进 A00 生成记录；
   // 用户在记录中选中后「设为场景参考」，衍生镜头即以它作为窗口2的空间参考。
   // 带家具的母版作为参考时，模型容易整张照搬母版构图，空场景只提供硬装，角度可稳定跟随实拍图。
   const [emptyPlateJobs, setEmptyPlateJobs] = useState<Record<string, { status: 'generating' | 'failed'; error?: string }>>({});
-  const emptyPlateAttemptedRef = useRef<Set<string>>(new Set());
   const a00ShotForPlate = shots.find((s) => s.templateCode === 'A00');
   const a00CurrentRevForPlate =
     a00ShotForPlate?.revisions.find((r) => r.id === a00ShotForPlate.currentRevisionId) || a00ShotForPlate?.revisions[0];
@@ -1204,7 +1203,6 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
   const handleGenerateEmptyPlate = async (sourceRev: ShotRevision | undefined = a00PlateSourceRev) => {
     const sourceImage = sourceRev?.imageUrl || sourceRev?.objectKey;
     if (!sourceRev || !a00ShotForPlate || !sourceImage) return;
-    emptyPlateAttemptedRef.current.add(sourceRev.id);
     setEmptyPlateJobs((prev) => ({ ...prev, [sourceRev.id]: { status: 'generating' } }));
     try {
       const authHeaders = await getAuthHeaders();
@@ -1312,12 +1310,8 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
     );
   };
 
-  useEffect(() => {
-    const rev = a00PlateSourceRev;
-    if (computeConfig.renderMode !== 'studio_swap' || !rev || a00HasPlateForSource) return;
-    if (!(rev.imageUrl || rev.objectKey) || rev.revisionType === 'human' || emptyPlateAttemptedRef.current.has(rev.id)) return;
-    handleGenerateEmptyPlate(rev);
-  }, [computeConfig.renderMode, a00PlateSourceRev?.id, a00PlateSourceRev?.imageUrl, a00HasPlateForSource]);
+  // 12-17 起不再自动清除家具：有的用户直接上传空场景作为 A00 参考，自动生成会白扣点数。
+  // 需要时由画布左上角「清除家具 · 空场景」的「生成」按钮手动触发。
 
   const handleShotAspectRatioChange = (newRatio: ImageAspectRatio) => {
     setAspectRatio(newRatio);

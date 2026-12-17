@@ -1511,7 +1511,7 @@ export const SpaceStudioCanvas: React.FC<SpaceStudioCanvasProps> = ({
                             ? '已加入下方生成记录'
                             : emptyPlate.status === 'failed'
                             ? '生成失败'
-                            : '未生成'}
+                            : '未生成 · 母版已是空场景可不生成'}
                         </span>
                       </div>
                       {onGenerateEmptyPlate && emptyPlate.status !== 'generating' && (
