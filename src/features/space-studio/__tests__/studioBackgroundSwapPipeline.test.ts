@@ -475,11 +475,11 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
     expect(capturedBody.images[1].role).toBe('style_reference');
 
     // 2. Prompt must lock background continuity to Reference Image 2 while locking furniture & camera to Reference Image 1
-    expect(capturedBody.prompt).toContain('场景风格：参考窗口2（母版空间的硬装样板拼图');
-    expect(capturedBody.prompt).toContain('空间结构与拍摄机位以窗口1为准），按三人位的沙发调性生成新的调性背景墙');
+    expect(capturedBody.prompt).toContain('窗口2是母版空间各种材质的局部特写');
+    expect(capturedBody.prompt).toContain('不要拉远镜头，不要缩小家具');
     expect(capturedBody.prompt).toContain('保持窗口1的产品角度不变');
     expect(capturedBody.prompt).not.toContain('45mm lens at 115cm height');
-    expect(capturedBody.prompt).toContain('要求生成的产品组合与空间透视是融合的');
+    expect(capturedBody.prompt).toContain('要求家具与新空间透视融合');
   });
 
   it('A05 2/3主沙发休闲景：锁定天花板 100% 出画，严禁在画框顶部压缩塞入天花板', async () => {
@@ -530,8 +530,8 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
     // 极简换景模式下：统一遵循直接非对称映射契约，镜头严格跟随参考图 1，无固定相机参数污染
     expect(capturedBody.prompt).toContain('商企-画面场景更换背景');
     expect(capturedBody.prompt).toContain('保持窗口1的产品角度不变');
-    expect(capturedBody.prompt).toContain('场景风格：参考窗口2（母版空间的硬装样板拼图');
-    expect(capturedBody.prompt).toContain('空间结构与拍摄机位以窗口1为准），按三人位的沙发调性生成新的调性背景墙');
+    expect(capturedBody.prompt).toContain('窗口2是母版空间各种材质的局部特写');
+    expect(capturedBody.prompt).toContain('不要拉远镜头，不要缩小家具');
     expect(capturedBody.prompt).not.toContain('50mm lens at 95cm height');
   });
 
@@ -633,8 +633,8 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
     expect(capturedBody).toBeDefined();
     expect(capturedBody.prompt).toContain('商企-画面场景更换背景');
     expect(capturedBody.prompt).toContain('保持窗口1的产品角度不变');
-    expect(capturedBody.prompt).toContain('场景风格：参考窗口2（母版空间的硬装样板拼图');
-    expect(capturedBody.prompt).toContain('空间结构与拍摄机位以窗口1为准），按三人位的沙发调性生成新的调性背景墙');
+    expect(capturedBody.prompt).toContain('窗口2是母版空间各种材质的局部特写');
+    expect(capturedBody.prompt).toContain('不要拉远镜头，不要缩小家具');
     expect(capturedBody.prompt).not.toContain('60mm lens at 90cm height');
   });
 
@@ -685,8 +685,8 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
     expect(capturedBody).toBeDefined();
     expect(capturedBody.prompt).toContain('商企-画面场景更换背景');
     expect(capturedBody.prompt).toContain('保持窗口1的产品角度不变');
-    expect(capturedBody.prompt).toContain('场景风格：参考窗口2（母版空间的硬装样板拼图');
-    expect(capturedBody.prompt).toContain('空间结构与拍摄机位以窗口1为准），按三人位的沙发调性生成新的调性背景墙');
+    expect(capturedBody.prompt).toContain('窗口2是母版空间各种材质的局部特写');
+    expect(capturedBody.prompt).toContain('不要拉远镜头，不要缩小家具');
     expect(capturedBody.prompt).not.toContain('55mm lens at 95cm height');
   });
 
@@ -763,11 +763,11 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
     expect(capturedBody.images).toHaveLength(2);
     // 窗口1：产品场景实拍图 (primary_product)，与工作流页面一致
     expect(capturedBody.images[0].role).toBe('primary_product');
-    // 窗口2：母版裁成的 硬装样板拼图（上方主背景墙大图 + 下方三张细节小图）（不再给整张房间，避免模型照搬母版机位）
+    // 窗口2：母版裁成的 6 块材质局部特写（3×2），不给整面墙和整间房，避免模型拉远镜头把整面背景墙塞进近景
     expect(capturedBody.images[1].role).toBe('style_reference');
     const masterMeta = await sharp(Buffer.from(capturedBody.images[1].data.split(',')[1], 'base64')).metadata();
-    expect(masterMeta.width).toBe(420 * 3 + 28 * 4);
-    expect(masterMeta.height).toBe(28 * 2 + 560 + 315 + 28);
+    expect(masterMeta.width).toBe(400 * 3 + 24 * 4);
+    expect(masterMeta.height).toBe(400 * 2 + 24 * 3);
     // 简短换景指令：不写死背景材质，不堆砌负面词，非 A02 镜头不出现 45° 字样
     expect(capturedBody.prompt).toContain('保持窗口1的产品角度不变');
     expect(capturedBody.prompt).not.toContain('dark marble');
@@ -880,12 +880,12 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
     // A02 preserves full scene master directly without swatch slicing
     expect(capturedBody.images[1].role).toBe('style_reference');
     // Prompt follows streamlined ManwahStudio commercial replacement directive
-    expect(capturedBody.prompt).toContain('画面重绘，以窗口1为底图，商企-画面场景更换背景，按产品的调性生成新的空间背景');
-    expect(capturedBody.prompt).toContain('场景风格：参考窗口2（母版空间的硬装样板拼图');
-    expect(capturedBody.prompt).toContain('空间结构与拍摄机位以窗口1为准），按三人位的沙发调性生成新的调性背景墙');
-    expect(capturedBody.prompt).toContain('保证原图的尺寸比例不变。');
+    expect(capturedBody.prompt).toContain('画面重绘，以窗口1为底图，商企-画面场景更换背景：只把背景的硬装材质换成窗口2母版空间的材质');
+    expect(capturedBody.prompt).toContain('窗口2是母版空间各种材质的局部特写');
+    expect(capturedBody.prompt).toContain('不要拉远镜头，不要缩小家具');
+    expect(capturedBody.prompt).toContain('保证输出画幅比例与窗口1相同。');
     expect(capturedBody.prompt).toContain('保持窗口1的产品角度不变');
-    expect(capturedBody.prompt).toContain('要求生成的产品组合与空间透视是融合的');
+    expect(capturedBody.prompt).toContain('要求家具与新空间透视融合');
   });
 
   it('forwards userId and deptId to unified gateway for user billing and audit log recording', async () => {

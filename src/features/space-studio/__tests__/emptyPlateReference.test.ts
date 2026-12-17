@@ -104,18 +104,20 @@ describe('A00 清除家具空场景作为衍生镜头空间参考', () => {
     expect(payload.sceneMasterReference?.imageUrl).toBe('/api/space/storage/local-file?key=master');
   });
 
-  it('衍生镜头提示词逐字使用工作流页面实测有效的指令', () => {
+  it('衍生镜头换景锁定景别与家具大小，按窗口1已有的面换成窗口2的材质', () => {
     const prompt = buildStudioSwapDirective({ shotCode: 'A02', hasSceneMasterReference: true, masterIsEmptyPlate: true });
-    expect(prompt.startsWith(
-      '画面重绘，以窗口1为底图，商企-画面场景更换背景，按产品的调性生成新的空间背景，场景风格：参考窗口2（母版空间的硬装样板拼图：背景墙沿用上方大图的墙板造型、壁柱与壁灯，窗帘与地面石材沿用下方小图，不要改成其他墙面造型；只借用样式和配色，空间结构与拍摄机位以窗口1为准），按三人位的沙发调性生成新的调性背景墙。其中家具、所有的地毯、挂画、餐桌配套保持不变。保持窗口1的产品角度不变。保证原图的尺寸比例不变。要求生成的产品组合与空间透视是融合的。整体空间室内建筑摄影风格。'
-    )).toBe(true);
-    // 不再写「同一个房间」或叠加材质/机位/透视/光影规则，避免模型照搬窗口2 的正面构图
+    expect(prompt.startsWith('画面重绘，以窗口1为底图，商企-画面场景更换背景：只把背景的硬装材质换成窗口2母版空间的材质，不重新构图。')).toBe(true);
+    expect(prompt).toContain('不要拉远镜头，不要缩小家具');
+    expect(prompt).toContain('保持窗口1的产品角度不变');
+    expect(prompt).toContain('窗口1里每一块背景面原地换成窗口2的对应材质');
+    expect(prompt).toContain('不要为了完整呈现整面背景墙而改变构图或旋转空间');
+    // 母版里没有壁灯，旧指令要求“沿用壁灯”导致凭空加壁灯
+    expect(prompt).not.toContain('壁柱与壁灯');
     expect(prompt).not.toContain('同一个房间');
-    expect(prompt).not.toContain('配色材质与窗口2一致');
   });
 
-  it('主品为双人位沙发时替换调性描述', () => {
-    const prompt = buildStudioSwapDirective({ shotCode: 'A03', hasSceneMasterReference: true, primaryRole: 'sofa_2seat' });
+  it('没有母版参考时仍按主品类型写调性背景墙', () => {
+    const prompt = buildStudioSwapDirective({ shotCode: 'A03', hasSceneMasterReference: false, primaryRole: 'sofa_2seat' });
     expect(prompt).toContain('按双人位的沙发调性生成新的调性背景墙');
   });
 });

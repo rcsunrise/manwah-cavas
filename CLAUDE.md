@@ -53,6 +53,7 @@
 - 默认模型 GPT 2.6 Flare（SPACE_DEFAULT_IMAGE_MODEL，12-17）：模型出图各家都 25–55 秒，Gemini 系列慢在天token 回传整张图（同样 2.8MB 实测 19 秒 / 203 秒 / 300 秒没传完），GPT 只回地址。已存的模型选择按 space_studio_model_default_version 重置一次。实测脚本 scripts/render-timing-bench.ts；每张图分段耗时打在服务端日志“用时 …”，生成记录悬停也能看。
 - 自动轮换只在面板“多模型故障自动轮换”明确打开时生效（服务端 autoModelFallback === true，默认关）；以前人物版漏传开关被当成开启。轮换顺序 GPT 2.6 → GPT 2.5 → GPT 2-c → Gemini 3.1（3.1 收图常卡满 300 秒）。天token 的 3-c 通道 61 秒内没开始回图就断开（UND_ERR_SOCKET），不是我们的超时。
 - 人物编排请求里的大 data URL 前端先缩到 1600px JPEG（云端 413）；本机存图 Supabase 备份在后台传，云端仍同步等备份。
+- 换景镜头（A01+）窗口2 = 母版 6 块材质局部特写（buildMaterialCloseupBoard），提示词锁景别与家具大小、按窗口1 已有的面一对一换材质（12-17）。以前给整面背景墙拼图 + “沿用墙板造型、壁柱与壁灯”，近景/竖幅会拉远缩小家具、塞进整面墙和置物架、凭空加壁灯（A04/A05/A06/A08）。特写裁切比例假设母版背景墙居中、左窗右护墙板。本机 4K 收图常卡 300 秒，测试用 2K。
 
 ## 本地素材文件夹（本机调试兜底）
 - 浏览器 showDirectoryPicker 在内嵌浏览器/受保护目录（桌面、文档、下载、用户目录、盘符根）会 AbortError，云端 Chrome 正常。

@@ -272,6 +272,46 @@ export async function buildMaterialSwatchBoard(master: { mimeType: string; data:
   return { mimeType: 'image/jpeg', data: board.toString('base64') };
 }
 
+/**
+ * 换景镜头的窗口2：把空间母版裁成 6 块「材质局部特写」（大理石、木饰面壁柱、护墙板、窗框窗景、地面石材、窗外城市景），
+ * 3×2 排列、留白分隔。
+ * 原因（12-17 实测 A01–A09）：给整面背景墙的样板拼图时，近景 / 竖幅镜头里模型为了“沿用整面墙”会拉远镜头、
+ * 缩小家具，补出天花、置物架、窗户（A04/A05/A08 家具缩到一半，A06 侧面视角被转成正对背景墙）。
+ * 局部特写里没有完整墙面可抄，模型只按窗口1 已有的面原地换材质，取景与家具大小不变。
+ * 裁切比例按 A00 母版通常的版式（背景墙居中、左侧落地窗、右侧护墙板）取，和 buildMaterialSwatchBoard 同样的假设。
+ */
+export async function buildMaterialCloseupBoard(master: { mimeType: string; data: string }): Promise<{ mimeType: string; data: string }> {
+  const src = Buffer.from(master.data, 'base64');
+  const meta = await sharp(src).metadata();
+  const W = meta.width || 0;
+  const H = meta.height || 0;
+  if (!W || !H) return master;
+  const TILE = 400;
+  const GAP = 24;
+  const crop = ([l, t, w, h]: [number, number, number, number]) => {
+    const left = Math.max(0, Math.round(l * W));
+    const top = Math.max(0, Math.round(t * H));
+    const width = Math.max(8, Math.min(W - left, Math.round(w * W)));
+    const height = Math.max(8, Math.min(H - top, Math.round(h * H)));
+    return sharp(src).extract({ left, top, width, height }).resize(TILE, TILE, { fit: 'cover' }).toBuffer();
+  };
+  const tiles = await Promise.all([
+    crop([0.395, 0.33, 0.075, 0.13]), // 背景墙石材（避开置物架）
+    crop([0.33, 0.35, 0.05, 0.15]), // 木饰面壁柱
+    crop([0.66, 0.38, 0.16, 0.2]), // 护墙板线条
+    crop([0.0, 0.32, 0.12, 0.25]), // 窗框与窗帘
+    crop([0.25, 0.8, 0.4, 0.17]), // 地面石材
+    crop([0.0, 0.42, 0.17, 0.2]) // 窗外景
+  ]);
+  const board = await sharp({
+    create: { width: TILE * 3 + GAP * 4, height: TILE * 2 + GAP * 3, channels: 3, background: { r: 245, g: 243, b: 240 } }
+  })
+    .composite(tiles.map((input, i) => ({ input, left: GAP + (i % 3) * (TILE + GAP), top: GAP + Math.floor(i / 3) * (TILE + GAP) })))
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  return { mimeType: 'image/jpeg', data: board.toString('base64') };
+}
+
 export function buildStudioSwapDirective(params: {
   roomName?: string;
   styleName?: string;
@@ -424,13 +464,27 @@ Negative constraints: ${cleanNegativeA00}`;
       primaryRole === 'sofa_2seat' ? '双人位的沙发' :
       primaryRole === 'recliner_1seat' || primaryRole === 'lounge_chair' ? '单椅' :
       '三人位的沙发';
-    // 窗口2 是母版空间的硬装材质样板拼图（不是整间房），只借样式与配色；空间结构与机位以窗口1 为准
-    const styleClause = hasSceneMasterReference ? '场景风格：参考窗口2（母版空间的硬装样板拼图：背景墙沿用上方大图的墙板造型、壁柱与壁灯，窗帘与地面石材沿用下方小图，不要改成其他墙面造型；只借用样式和配色，空间结构与拍摄机位以窗口1为准），' : '';
+    const noTextClause = `[CRITICAL NEGATIVE INSTRUCTION]: ABSOLUTELY NO TEXT, NO NUMBERS, NO DIMENSION LINES, NO ARROWS, NO MEASUREMENTS, NO LABELS, NO ANNOTATIONS of any kind on the image. Even if the reference image contains text or dimensions, DO NOT include them in the final output. The final image MUST be a clean render without any overlaid text or UI elements.`;
+    const lightingLine = lightingHint ? `\n光线氛围：${lightingHint}` : '';
 
-    // 唯一补充「以窗口1为底图」：窗口2（空场景母版）与输出同为 4:3 时，模型可能误把窗口2 当底图，整张改成正面构图
-    return `画面重绘，以窗口1为底图，商企-画面场景更换背景，按产品的调性生成新的空间背景，${styleClause}按${toneLabel}调性生成新的调性背景墙。其中家具、所有的地毯、挂画、餐桌配套保持不变。保持窗口1的产品角度不变。保证原图的尺寸比例不变。要求生成的产品组合与空间透视是融合的。${ownerViewLabel ? `窗外景为${ownerViewLabel}，与母版保持一致。` : ''}整体空间室内建筑摄影风格。${lightingHint ? `\n光线氛围：${lightingHint}` : ''}
+    if (!hasSceneMasterReference) {
+      return `画面重绘，以窗口1为底图，商企-画面场景更换背景，按产品的调性生成新的空间背景，按${toneLabel}调性生成新的调性背景墙。其中家具、所有的地毯、挂画、餐桌配套保持不变。保持窗口1的产品角度不变。保证原图的尺寸比例不变。要求生成的产品组合与空间透视是融合的。${ownerViewLabel ? `窗外景为${ownerViewLabel}，与母版保持一致。` : ''}整体空间室内建筑摄影风格。${lightingLine}
 
-[CRITICAL NEGATIVE INSTRUCTION]: ABSOLUTELY NO TEXT, NO NUMBERS, NO DIMENSION LINES, NO ARROWS, NO MEASUREMENTS, NO LABELS, NO ANNOTATIONS of any kind on the image. Even if the reference image contains text or dimensions, DO NOT include them in the final output. The final image MUST be a clean render without any overlaid text or UI elements.`;
+${noTextClause}`;
+    }
+
+    // 12-17 实测：旧指令只锁“产品角度”、要求“背景墙沿用上方大图的墙板造型”，近景镜头里模型会拉远、缩小家具，
+    // 把整面背景墙、置物架、窗户塞进画面。改为锁定景别与家具大小，并按窗口1 已有的面一对一换成窗口2 的材质。
+    // 窗口2 是母版的材质局部特写（buildMaterialCloseupBoard），没有完整墙面可抄。
+    const windowView = ownerViewLabel ? `窗外景为${ownerViewLabel}，与母版保持一致` : '窗户外的景色换成窗口2窗户里的景色';
+    return `画面重绘，以窗口1为底图，商企-画面场景更换背景：只把背景的硬装材质换成窗口2母版空间的材质，不重新构图。
+【取景锁定】画面景别、取景范围、机位、焦段与透视和窗口1完全一致，保持窗口1的产品角度不变；家具（沙发、单椅、茶几、边几、餐桌椅）以及地毯、挂画、绿植、摆件在画面中的位置、大小、角度和被画面边缘裁切的方式全部保持不变。不要拉远镜头，不要缩小家具，不要在画面里补出窗口1没有拍到的天花、墙面、窗户或置物架。
+【按位置换材质】窗口1里每一块背景面原地换成窗口2的对应材质：石材墙面换成窗口2的石材；木饰面、竖向壁柱换成窗口2的木饰面壁柱；浅色墙面换成窗口2的护墙板线条；地面换成窗口2的地面石材（地毯保留）；${windowView}；窗帘换成窗口2的款式与颜色。窗口1里有置物架就原位保留，没有就不要加。窗口1里某面墙只露出一部分，就只画这一部分，不要为了完整呈现整面背景墙而改变构图或旋转空间。
+窗口2是母版空间各种材质的局部特写，只借材质、纹理与配色。
+【不要加】不要添加窗口1和窗口2里都没有的壁灯、格栅、吊灯、装饰画。
+保证输出画幅比例与窗口1相同。要求家具与新空间透视融合、接触阴影自然。整体空间室内建筑摄影风格。${lightingLine}
+
+${noTextClause}`;
   }
 
   // 严格非对称多模态参考图负面约束
@@ -1165,7 +1219,7 @@ export class SpaceImageGenerationService {
         }
 
         if (masterInline && shotCode !== 'A00') {
-          const swatchBoard = await buildMaterialSwatchBoard(masterInline).catch(() => masterInline);
+          const swatchBoard = await buildMaterialCloseupBoard(masterInline).catch(() => masterInline);
           images.push({
             data: `data:${swatchBoard.mimeType};base64,${swatchBoard.data}`,
             mimeType: swatchBoard.mimeType,
@@ -1224,8 +1278,8 @@ export class SpaceImageGenerationService {
         // 在全案编排或极简影棚换景 (studio_swap) 的衍生镜头 (非 A00) 中，只要存在空间母版图 (masterInline)，
         // 即以完整母版图作为空间参考（换景下为 style_reference，编排下为 scene_reference）
         if (masterInline && (!isStudioSwapImageSet || shotCode !== 'A00')) {
-          // 换景时同样只给材质样板拼图；全案编排仍需要完整母版作为同一房间参考
-          const spaceRef = isStudioSwapImageSet ? await buildMaterialSwatchBoard(masterInline).catch(() => masterInline) : masterInline;
+          // 换景时只给材质局部特写；全案编排仍需要完整母版作为同一房间参考
+          const spaceRef = isStudioSwapImageSet ? await buildMaterialCloseupBoard(masterInline).catch(() => masterInline) : masterInline;
           images.push({
             data: `data:${spaceRef.mimeType};base64,${spaceRef.data}`,
             mimeType: spaceRef.mimeType,

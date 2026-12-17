@@ -245,7 +245,7 @@ router.post('/render-candidates', posterJobMiddleware(jobUserIdOf) as any, async
       {
         idx: 3,
         tag: `影棚背景置换 · 柔和氛围灯光`,
-        promptAddon: 'balanced interior ambient cove lighting with soft wall sconce glow, calm evening-ready atmosphere',
+        promptAddon: 'balanced interior ambient cove lighting, calm evening-ready atmosphere',
         cameraDelta: {} as { lensMm?: number; pitchDeg?: number }
       },
       {
