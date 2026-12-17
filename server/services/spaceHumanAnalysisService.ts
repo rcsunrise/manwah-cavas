@@ -230,11 +230,11 @@ ${userNotes ? `【用户特别说明】: ${userNotes}` : ''}
           }
         ];
 
-        const preferredModel = (model || '').trim() || 'gemini-3.6-flash';
-        const normalizedPreferred =
-          (preferredModel === 'gemini-4-argon' || preferredModel === 'argon' || preferredModel === 'gemini-4')
-            ? 'gemini-4-argon'
-            : normalizeTextModel(preferredModel);
+        const preferredModel = (model || '').trim() || TEXT_MODEL_CHAIN[0];
+        // gemini-4-argon 网关已 model_not_found，改走兜底链
+        const normalizedPreferred = /^(argon|gemini-4(-argon)?)$/i.test(preferredModel)
+          ? TEXT_MODEL_CHAIN[0]
+          : normalizeTextModel(preferredModel);
 
         const candidateModels = Array.from(new Set([
           normalizedPreferred,

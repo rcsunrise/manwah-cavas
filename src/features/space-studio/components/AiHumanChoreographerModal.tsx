@@ -35,28 +35,22 @@ import {
   mapStudioSlotsToAssignments
 } from '../data/choreographyPresets';
 
-// 只列路由平台实际开通的模型（2026-11-16 起 3.7 / 3.8 / 2.5 / 3.1 Pro 均不可用）
+// 只列网关实际开通的模型（12-17：gemini flash 系列、gemini-4-argon 都是 model_not_found）。
+// 选哪个都会用另一个兜底；按图复刻实测约 50 秒
 export const CHOREOGRAPHY_MODELS = [
-  {
-    id: 'gemini-3.6-flash',
-    name: 'Gemini 3 Flash',
-    badge: '默认推荐 · 最快',
-    tag: '⚡ 默认',
-    description: '识别人物身份、座位、手持物和视线互动，返回最快'
-  },
   {
     id: 'gpt-6.1-sol',
     name: 'GPT-6.1 Sol',
-    badge: '推理更强',
-    tag: '🧠 备用',
-    description: '动作与互动描述更细，速度稍慢'
+    badge: '默认推荐',
+    tag: '🧠 默认',
+    description: '识别人物身份、座位、手持物和视线互动，动作描述细；失败自动换 GPT-6 Sol'
   },
   {
-    id: 'gemini-4-argon',
-    name: 'Gemini 4 Argon',
-    badge: '空间判断',
-    tag: '💎 备用',
-    description: '座位与空间关系判断准，偶有响应慢'
+    id: 'gpt-6-sol',
+    name: 'GPT-6 Sol',
+    badge: '备用',
+    tag: '⚙️ 备用',
+    description: 'Sol 上一代，6.1 不稳时用；失败自动换 GPT-6.1 Sol'
   }
 ];
 

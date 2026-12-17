@@ -1,4 +1,4 @@
-import { normalizeTextModel } from '../ai/textModelChain';
+import { TEXT_MODEL_CHAIN, normalizeTextModel } from '../ai/textModelChain';
 // server/services/spaceHumanChoreographyService.ts
 // MANWAH Space Studio｜AI 多模态人物编排构思与角色资产匹配引擎 V1.0
 import { z } from 'zod';
@@ -20,11 +20,10 @@ export const CHOREOGRAPHY_SEAT_TYPES = [
 export type ChoreographySeatType = typeof CHOREOGRAPHY_SEAT_TYPES[number];
 export type ChoreographyFootrestState = 'extended' | 'retracted';
 
-// 实测（2026-11-03，两张 1280px 图）：3.8 Flash 21s、3.1 Pro 24s、2.5 Flash 25s、3.7 Flash 34s；
-// 3.8 Flash 识别最细，默认用它，3.1 Pro 备用
-export const DEFAULT_CHOREOGRAPHY_MODEL = 'gemini-3.6-flash';
-// 平台没有 gemini-3.1-pro-preview；备用改为实测可用的 gpt-6.1-sol
-const BACKUP_CHOREOGRAPHY_MODEL = 'gpt-6.1-sol';
+// 网关上 gemini flash 系列和 gemini-4-argon 都已 model_not_found（textModelChain.ts）。
+// 12-17 实测按图复刻：gpt-6.1-sol 约 50 秒。默认 sol，备用走统一兜底链（gpt-6-sol）；
+// 旧前端传来的 gemini-3.6-flash / gemini-4-argon 一律改走兜底链，不再先白跑一趟
+export const DEFAULT_CHOREOGRAPHY_MODEL = TEXT_MODEL_CHAIN[0];
 const MODEL_TIMEOUT_MS = 90_000;
 // 原图直接送模型会大幅拖慢识别（之前 45 秒超时的主因），识别座位与人物 1280px 足够
 const MAX_IMAGE_EDGE = 1280;
@@ -184,12 +183,10 @@ export class SpaceHumanChoreographyService {
 
       if (ai && isValidKey) {
         const preferredModel = (model || '').trim() || DEFAULT_CHOREOGRAPHY_MODEL;
-        const normalizedPreferred =
-          (preferredModel === 'argon' || preferredModel === 'gemini-4')
-            ? 'gemini-4-argon'
-            : normalizeTextModel(preferredModel);
-        const backupModel = normalizedPreferred === BACKUP_CHOREOGRAPHY_MODEL ? DEFAULT_CHOREOGRAPHY_MODEL : BACKUP_CHOREOGRAPHY_MODEL;
-        const candidateModels = [normalizedPreferred, backupModel];
+        const normalizedPreferred = /^(argon|gemini-4(-argon)?)$/i.test(preferredModel)
+          ? TEXT_MODEL_CHAIN[0]
+          : normalizeTextModel(preferredModel);
+        const candidateModels = Array.from(new Set([normalizedPreferred, ...TEXT_MODEL_CHAIN])).slice(0, 2);
 
         const modelsSummary = availableModels.map(m => ({
           id: m.id,
