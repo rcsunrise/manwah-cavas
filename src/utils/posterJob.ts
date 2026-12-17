@@ -21,28 +21,49 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 function errorOf(res: { ok: boolean; status: number }, json: any): string | null {
   if (res.ok && json?.success) return null;
-  return json?.error?.message || `请求失败 (${res.status})`;
+  // 海报接口的 error 是 {message}，摄影画册接口的 error 是字符串
+  const e = json?.error;
+  return (typeof e === 'string' ? e : e?.message) || json?.message || `请求失败 (${res.status})`;
 }
 
 export async function postPosterJson(
   url: string,
   body: unknown,
   headers: Record<string, string>,
-  opts: { fetchImpl?: Fetch; sleepImpl?: (ms: number) => Promise<void>; now?: () => number } = {}
+  opts: {
+    fetchImpl?: Fetch;
+    sleepImpl?: (ms: number) => Promise<void>;
+    now?: () => number;
+    /** 轮询地址前缀，默认海报的 /api/poster-templates/jobs；摄影画册出图用 /api/space/shoot/jobs */
+    jobsBase?: string;
+    /** 打断：停止等待（后台任务本身不会停） */
+    signal?: AbortSignal;
+  } = {}
 ): Promise<any> {
   const doFetch = opts.fetchImpl || fetch;
   const wait = opts.sleepImpl || sleep;
   const now = opts.now || Date.now;
+  const jobsBase = opts.jobsBase || '/api/poster-templates/jobs';
+  const signal = opts.signal;
   const step = /\/concept$/.test(url) ? '构思（没有出图、没有扣点）' : '这一步';
+  const throwIfAborted = () => {
+    if (signal?.aborted) {
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      throw err;
+    }
+  };
 
   let res: Response;
   try {
     res = await doFetch(url, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json', 'X-Poster-Job': '1' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     });
   } catch (e: any) {
+    throwIfAborted();
     throw new PosterJobError(`与服务器的连接中断（${e?.message || 'Failed to fetch'}）：${step}没有提交成功，稍后重试即可`);
   }
   const first = await res.json().catch(() => null);
@@ -57,16 +78,19 @@ export async function postPosterJson(
   const startedAt = now();
   let failures = 0;
   while (now() - startedAt < MAX_TOTAL_WAIT_MS) {
+    throwIfAborted();
     let poll: Response;
     try {
-      poll = await doFetch(`/api/poster-templates/jobs/${encodeURIComponent(jobId)}?wait=${POLL_WAIT_SECONDS}`, { headers });
+      poll = await doFetch(`${jobsBase}/${encodeURIComponent(jobId)}?wait=${POLL_WAIT_SECONDS}`, { headers, signal });
     } catch (e: any) {
+      throwIfAborted();
       if (++failures >= MAX_POLL_NETWORK_FAILURES) {
         throw new PosterJobError(`与服务器的连接中断（${e?.message || 'Failed to fetch'}），等了一阵仍连不上；后台任务可能已完成，稍后重试即可`);
       }
       await wait(Math.min(15_000, 1000 * 2 ** (failures - 1)));
       continue;
     }
+    throwIfAborted();
     const json = await poll.json().catch(() => null);
     if (json?.jobStatus === 'running') {
       failures = 0;

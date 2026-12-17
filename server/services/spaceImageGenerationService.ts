@@ -24,11 +24,12 @@ import {
 } from '../../src/features/space-studio/engine/materialDnaTranslator';
 import { deduplicateNegativeConstraints } from '../../src/features/space-studio/engine/promptDeduplication';
 import { SpaceObjectKeyBuilder } from '../../src/shared/storage/spaceObjectKeys';
-import { SPACE_AUTO_FALLBACK_MODELS } from '../../src/config/imageModelRegistry';
+import { SPACE_AUTO_FALLBACK_MODELS, SPACE_DEFAULT_IMAGE_MODEL } from '../../src/config/imageModelRegistry';
 import { cropCharacterIdentity } from './characterIdentityCropService';
 import { resolveSceneArchetype } from './spaceArchetypeResolver';
 import { buildOwnerPromptBlock } from '../../src/features/space-studio/engine/ownerContext';
 import { internalGatewayHeaders } from '../middleware/apiGuard';
+import type { RenderTiming } from '../../src/features/space-studio/engine/renderTiming';
 
 // 网关单次等待上游 300 秒，这里略长一点，让网关自己的错误信息先返回
 const RENDER_ATTEMPT_TIMEOUT_MS = 330000;
@@ -505,7 +506,11 @@ export interface SpaceGenerateImageResult {
   productionTruth: boolean;
   warningNotice?: string;
   isFallback?: boolean;
+  /** 分段耗时（毫秒），生成记录里显示，用来查慢在哪一步 */
+  timing?: SpaceRenderTiming;
 }
+
+export type SpaceRenderTiming = RenderTiming;
 
 /**
  * 图像自适应规整：将输入参考图长边限制在 1024px 内并以高保真 WebP/JPEG 压缩，
@@ -823,6 +828,9 @@ export class SpaceImageGenerationService {
    * 核心方法：为 Space Studio 生成并存储真实图像资产
    */
   public static async generateAndStore(input: SpaceGenerateImageInput): Promise<SpaceGenerateImageResult> {
+    const timingStartedAt = Date.now();
+    const timing: SpaceRenderTiming = { attempts: [] };
+    let postStartedAt: number | undefined;
     const {
       projectId,
       shotCode,
@@ -1096,12 +1104,15 @@ export class SpaceImageGenerationService {
       usedModel = 'manwah-spatial-renderer-v1';
       provenance = 'SOLVER_RESOLVED';
     } else {
-      const rawPreferred = input.preferredModel?.trim() || 'gemini-3-pro-image-preview';
+      // 没指定模型时和前端默认一致：GPT 2.6 Flare（见 SPACE_DEFAULT_IMAGE_MODEL）
+      const rawPreferred = input.preferredModel?.trim() || SPACE_DEFAULT_IMAGE_MODEL;
       
       // 统一模型别名映射
       let targetModel = rawPreferred;
       if (targetModel === 'gemini-2.5-flash') targetModel = 'gemini-2.5-flash-image';
-      else if (targetModel === 'google/gemini-3-pro-image' || targetModel === 'gemini-3-pro-image-preview') targetModel = 'gemini-3-pro-image';
+      // 网关只开通了 gemini-3-pro-image-preview（特价 banana / 优质 gemini / 优质官转 gemini 分组），
+      // 不带 -preview 的名字没有渠道，会报“No available channel”（12-16 A06）
+      else if (targetModel === 'google/gemini-3-pro-image' || targetModel === 'gemini-3-pro-image' || targetModel === 'google/gemini-3-pro-image-preview') targetModel = 'gemini-3-pro-image-preview';
       else if (targetModel === 'google/gemini-nano-banana-2.1-preview' || targetModel === 'nano-banana-2.1') targetModel = 'gemini-nano-banana-2.1-preview';
       else if (targetModel === 'openai/gpt-image-2.6-flare-c' || targetModel === 'gpt-2.6-flare') targetModel = 'gpt-image-2.6-flare-c';
       else if (targetModel === 'openai/gpt-image-2.6-sunburst-c' || targetModel === 'gpt-2.6-sunburst') targetModel = 'gpt-image-2.6-sunburst-c';
@@ -1852,6 +1863,7 @@ CORE INVARIANTS:
 
         const timeoutMs = process.env.NODE_ENV === 'test' ? 1200 : RENDER_ATTEMPT_TIMEOUT_MS;
         const dispatchStartedAt = Date.now();
+        if (timing.prepMs === undefined) timing.prepMs = dispatchStartedAt - timingStartedAt;
         const effectiveUserId = input.userId || 'system';
         const effectiveDeptId = input.deptId;
 
@@ -1895,7 +1907,15 @@ CORE INVARIANTS:
           });
 
           const gatewayData = await gatewayRes.json();
-          console.log(`[SpaceImageGenerationService] Gateway responded for ${shotCode} (${currentModelToAttempt}) after ${((Date.now() - dispatchStartedAt) / 1000).toFixed(1)}s`);
+          const gatewayRespondedAt = Date.now();
+          const attemptTiming: SpaceRenderTiming['attempts'][number] = {
+            model: currentModelToAttempt,
+            ok: false,
+            responseMs: gatewayRespondedAt - dispatchStartedAt,
+            gateway: gatewayData?.timing && typeof gatewayData.timing === 'object' ? gatewayData.timing : undefined
+          };
+          timing.attempts.push(attemptTiming);
+          console.log(`[SpaceImageGenerationService] Gateway responded for ${shotCode} (${currentModelToAttempt}) after ${((gatewayRespondedAt - dispatchStartedAt) / 1000).toFixed(1)}s`);
 
           if (gatewayRes.ok && !gatewayData.error && gatewayData.success !== false) {
             const candidatePartWithImage = gatewayData.candidates?.[0]?.content?.parts?.find(
@@ -1919,6 +1939,7 @@ CORE INVARIANTS:
                 if (fetched.ok) {
                   rawImageBuffer = Buffer.from(await fetched.arrayBuffer());
                 }
+                attemptTiming.downloadMs = Date.now() - gatewayRespondedAt;
               } else if (imgUrlOrBase64.length > 100) {
                 rawImageBuffer = Buffer.from(imgUrlOrBase64, 'base64');
               }
@@ -1926,6 +1947,7 @@ CORE INVARIANTS:
           }
 
           if (rawImageBuffer && rawImageBuffer.length > 0) {
+            attemptTiming.ok = true;
             wasFallbackUsed = currentModelToAttempt !== primaryModel;
             usedProvider = gatewayData.provider || config.provider || 'tiantoken';
             usedModel = gatewayData.model || currentModelToAttempt;
@@ -1949,6 +1971,7 @@ CORE INVARIANTS:
 
       // 第二步：以 GPT 结果为底图、实拍图为材质参考，用 Nano Banana 2.1 精修清晰度与皮革质感；失败时保留第一步结果
       if (useRefinePass && rawImageBuffer && rawImageBuffer.length > 0 && images[0]) {
+        const refineStartedAt = Date.now();
         try {
           const composedInline = await normalizeInlineBuffer(rawImageBuffer, 1536);
           const refined = await requestGatewayImage({
@@ -1973,8 +1996,10 @@ CORE INVARIANTS:
           refineNotice = `精修步骤 (${STUDIO_SWAP_REFINE_MODEL}) 未完成，已保留 GPT 2.5 Flare 换景结果：${refineErr?.message || refineErr}`;
           console.warn(`[SpaceImageGenerationService] ${shotCode} refine pass failed:`, refineErr?.message || refineErr);
         }
+        timing.refineMs = Date.now() - refineStartedAt;
       }
 
+      postStartedAt = Date.now();
       if (rawImageBuffer && rawImageBuffer.length > 0) {
         // 多轮图生图后黑位抬升、画面发灰：保存前做去雾定级；模型原始输出另存一份便于对比与回退
         try {
@@ -2058,7 +2083,8 @@ CORE INVARIANTS:
         provenance,
         productionTruth: true,
         isFallback: wasFallbackUsed,
-        warningNotice
+        warningNotice,
+        timing: { ...timing, ...(postStartedAt !== undefined ? { postMs: Date.now() - postStartedAt } : {}), totalMs: Date.now() - timingStartedAt }
       };
   }
 

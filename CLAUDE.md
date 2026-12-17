@@ -46,6 +46,12 @@
 - 对话里让“再做一张”时智能体看不到面板：面板勾选存在 textilePalette 的 setPanelSecondaries，画布摘要列出已勾的副面料，智能体出 textile_poster 卡片没带 textileSwatches 就按面板勾选补上；待确认卡片随勾选同步。
 - 对话里含“面料/色卡/配色/模板海报”的“做一张……海报”不再被 isPosterLayoutIntent 拦截。
 
+## 摄影画册工作台（space-studio，/poster-studio/new?mode=space）
+- 镜头出图 POST /api/space/shoot/render-candidates（基础机位和人物入座都是它）走后台任务：和海报同一套 posterJobs.ts，前端 postPosterJson(jobsBase '/api/space/shoot/jobs')，前端最多等 16 分钟（RENDER_JOB_TIMEOUT_SEC）。以前同步等，3-c 一张图常超 5 分钟被取消（12-16 A06）。“打断”只停止等待，后台照跑照扣点。
+- 工程里的 base64 大图由 inlineImageUploader.ts 上传一次换成地址（键名同服务端 externalizeSnapshotImages）；保存工程、出图请求都只传地址。以前每次自动保存都整份上传，云端 413。
+- Gemini 3 Pro 发给网关的名字是 gemini-3-pro-image-preview；不带 -preview 的没有渠道。
+- 默认模型 GPT 2.6 Flare（SPACE_DEFAULT_IMAGE_MODEL，12-17）：模型出图各家都 25–55 秒，Gemini 系列慢在天token 回传整张图（同样 2.8MB 实测 19 秒 / 203 秒 / 300 秒没传完），GPT 只回地址。已存的模型选择按 space_studio_model_default_version 重置一次。实测脚本 scripts/render-timing-bench.ts；每张图分段耗时打在服务端日志“用时 …”，生成记录悬停也能看。
+
 ## 本地素材文件夹（本机调试兜底）
 - 浏览器 showDirectoryPicker 在内嵌浏览器/受保护目录（桌面、文档、下载、用户目录、盘符根）会 AbortError，云端 Chrome 正常。
 - 本机调试用素材面板里的“输入路径读取”：server/routes/localFolderRoutes.ts（/api/local-folder/*）让服务端按路径读；只在非生产环境 + 回环地址启用，云端部署永远 404。改了这个路由要重启服务。

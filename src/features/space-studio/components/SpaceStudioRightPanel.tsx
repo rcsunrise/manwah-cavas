@@ -1,4 +1,5 @@
 // src/features/space-studio/components/SpaceStudioRightPanel.tsx
+import { SPACE_DEFAULT_IMAGE_MODEL } from '../../../config/imageModelRegistry';
 import React, { useState, useEffect } from 'react';
 import { getShotDisplayCode } from '../data/shotTemplates';
 import { motion } from 'motion/react';
@@ -143,7 +144,7 @@ interface SpaceStudioRightPanelProps {
 }
 
 const DEFAULT_COMPUTE_CONFIG: RenderComputeConfig = {
-  model: 'gemini-3-pro-image-preview',
+  model: SPACE_DEFAULT_IMAGE_MODEL,
   resolution: '2K',
   aspectRatio: '4:3',
   customAspectRatio: '',

@@ -353,7 +353,8 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
       (l: any) => l.route?.path === '/render-candidates' && l.route?.methods?.post
     );
     expect(layer).toBeDefined();
-    const handler = layer.route.stack[0].handle;
+    // 前面挂着后台任务中间件（posterJobMiddleware），处理函数在最后
+    const handler = layer.route.stack[layer.route.stack.length - 1].handle;
 
     let responseStatus = 200;
     let responseJson: any = null;
@@ -974,7 +975,7 @@ describe('Studio Background Swap Pipeline (极简影棚背景置换直通模式)
     });
 
     expect(capturedBody).toBeDefined();
-    expect(capturedBody.model).toBe('gemini-3-pro-image');
+    expect(capturedBody.model).toBe('gemini-3-pro-image-preview');
     expect(capturedBody.userUuid).toBe('user-flagship-pro');
   });
 });

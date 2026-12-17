@@ -687,6 +687,8 @@ export interface ShotRevision {
   generationModel?: string;
   /** 出图耗时（毫秒） */
   generationDurationMs?: number;
+  /** 分段耗时说明（准备 / 模型出图 / 收图 / 后处理），见 renderTiming.ts */
+  generationTiming?: string;
   /** 是否由备用模型或兜底图产生 */
   generationFallback?: boolean;
 }

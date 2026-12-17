@@ -14,6 +14,51 @@ import {
 } from '../types/spaceStudio';
 import { ShotCandidateBatch, HumanLayoutConfig } from '../types/spaceAssetLibrary';
 import { dbService } from './dbService';
+import { externalizeInlineImages } from '../features/space-studio/engine/inlineImageUploader';
+import { getAuthHeaders } from '../utils/apiUtils';
+
+/** 云端入口单次请求上限约 32MB；大图换成地址后仍超过这个就不发，免得每次白传几十 MB 换一个 413 */
+export const SERVER_SNAPSHOT_MAX_BYTES = 24 * 1024 * 1024;
+
+/**
+ * 服务端备份：同一工程同时只发一份，发送期间来的新快照只留最后一份。
+ * 发之前先把 base64 大图传成地址（每张只传一次），快照里只剩文字和地址。
+ */
+const serverSaveState = new Map<string, { running: boolean; next: SpaceStudioProjectSnapshot | null }>();
+
+function queueServerSnapshot(snapshot: SpaceStudioProjectSnapshot) {
+  const state = serverSaveState.get(snapshot.projectId) || { running: false, next: null };
+  serverSaveState.set(snapshot.projectId, state);
+  state.next = snapshot;
+  if (state.running) return;
+  state.running = true;
+  void (async () => {
+    try {
+      while (state.next) {
+        const current = state.next;
+        state.next = null;
+        try {
+          const slim = await externalizeInlineImages(current.projectId, current);
+          const body = JSON.stringify(slim);
+          if (body.length > SERVER_SNAPSHOT_MAX_BYTES) {
+            console.warn(`[SpaceStudioPersistence] 工程快照 ${(body.length / 1e6).toFixed(1)}MB 仍超过上限，跳过服务端备份（本机 IndexedDB 已保存）`);
+            continue;
+          }
+          const authHeaders = await getAuthHeaders();
+          await fetch('/api/space/storage/projects/snapshot', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders },
+            body
+          });
+        } catch {
+          // 服务端备份失败不影响本地保存
+        }
+      }
+    } finally {
+      state.running = false;
+    }
+  })();
+}
 
 export interface SpaceStudioProjectSnapshot {
   schemaVersion: 'space-studio-snapshot/v1';
@@ -137,11 +182,7 @@ export class SpaceStudioPersistenceService {
 
     // 2. 异步同步到服务端 .data/space-projects/${projectId}.json（供后台历史工程中心完整检索）
     if (typeof fetch !== 'undefined') {
-      fetch('/api/space/storage/projects/snapshot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fullSnapshot)
-      }).catch(() => {});
+      queueServerSnapshot(fullSnapshot);
     }
 
     // 3. 剥离超大 Base64 后安全写入 localStorage（轻量可靠，保证同步读取与目录索引秒开）

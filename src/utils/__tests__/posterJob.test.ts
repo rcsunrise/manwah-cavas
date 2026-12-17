@@ -66,4 +66,32 @@ describe('postPosterJson', () => {
     const f = fakeFetch([json(202, { success: true, jobId: 'j1' }), ...Array.from({ length: 8 }, () => new TypeError('Failed to fetch'))]);
     await expect(postPosterJson('/api/poster-templates/concept', {}, {}, { fetchImpl: f.impl, sleepImpl: noSleep })).rejects.toThrow('与服务器的连接中断');
   });
+
+  it('摄影画册出图：轮询地址可换，字符串错误原样带出', async () => {
+    const f = fakeFetch([
+      json(202, { success: true, jobId: 'j9' }),
+      json(500, { success: false, jobStatus: 'done', error: '全部候选模型均受阻' })
+    ]);
+    await expect(
+      postPosterJson('/api/space/shoot/render-candidates', {}, {}, { fetchImpl: f.impl, sleepImpl: noSleep, jobsBase: '/api/space/shoot/jobs' })
+    ).rejects.toThrow('全部候选模型均受阻');
+    expect(f.calls[1]).toBe('GET /api/space/shoot/jobs/j9?wait=25');
+  });
+
+  it('打断后停止轮询并抛 AbortError', async () => {
+    const ctrl = new AbortController();
+    const f = fakeFetch([
+      json(202, { success: true, jobId: 'j1' }),
+      json(200, { success: true, jobStatus: 'running' })
+    ]);
+    const impl = (async (url: string, init?: any) => {
+      const r = await f.impl(url, init);
+      if (url.includes('/jobs/')) ctrl.abort();
+      return r;
+    }) as any;
+    await expect(
+      postPosterJson('/api/space/shoot/render-candidates', {}, {}, { fetchImpl: impl, sleepImpl: noSleep, signal: ctrl.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(f.calls).toHaveLength(2);
+  });
 });

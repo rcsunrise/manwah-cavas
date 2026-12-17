@@ -11,8 +11,19 @@ import sharp from 'sharp';
 import { SPACE_AUTO_FALLBACK_MODELS } from '../../src/config/imageModelRegistry';
 import { dehazeGrade, RENDER_CLARITY_CLAUSE } from '../services/spaceImageGrading';
 import { internalGatewayHeaders } from '../middleware/apiGuard';
+import { posterJobMiddleware, posterJobPollHandler } from '../services/posterTemplate/posterJobs';
+import { formatRenderTiming } from '../../src/features/space-studio/engine/renderTiming';
 
 const router = Router();
+
+/**
+ * 镜头出图走后台任务（和海报同一套，posterJobs.ts）：请求带 X-Poster-Job: 1 时立刻回 202 + jobId，
+ * 出图在后台跑，前端 GET /api/space/shoot/jobs/:id?wait=25 长轮询取结果。
+ * 一张图常要 3–6 分钟，以前同步等结果会撞上云端单次请求 300 秒上限 / 前端 5 分钟超时被取消（12-16 A06）。
+ */
+const jobUserIdOf = (req: any): string =>
+  req.user?.id || (req.headers?.['x-user-uuid'] as string) || (req.headers?.['x-user-id'] as string) || 'system';
+router.get('/jobs/:id', posterJobPollHandler(jobUserIdOf) as any);
 const storage = GcsAssetStorage.getInstance();
 
 // 内存中活跃渲染锁，防止重复并发调用生图 API (5秒锁)
@@ -125,7 +136,7 @@ router.post('/confirm-production-truth', async (req: Request, res: Response) => 
  * POST /api/space/shoot/render-candidates
  * 为指定镜头生成 4 候选方案（严格继承 A00 空间与家具世界，仅 Camera DNA 驱动，并提供 4 组细分变体）
  */
-router.post('/render-candidates', async (req: Request, res: Response) => {
+router.post('/render-candidates', posterJobMiddleware(jobUserIdOf) as any, async (req: Request, res: Response) => {
   let lockKey: string | null = null;
   try {
     const parsed = RenderShotSchema.safeParse(req.body);
@@ -384,6 +395,7 @@ router.post('/render-candidates', async (req: Request, res: Response) => {
             objectKey
           });
 
+          console.log(`[spaceShootRoutes] ${shotCode}#${v.idx} 用时 ${formatRenderTiming(imageResult.timing, Date.now() - genStartedAt)}`);
           return {
             id: `cand-${shotCode.toLowerCase()}-${v.idx}-${batchTimestamp}`,
             index: v.idx,
@@ -400,6 +412,7 @@ router.post('/render-candidates', async (req: Request, res: Response) => {
             provider: imageResult.provider,
             isFallback: imageResult.isFallback,
             durationMs: Date.now() - genStartedAt,
+            timing: imageResult.timing,
             createdAt: new Date().toISOString()
           };
         } catch (candErr: any) {

@@ -9,6 +9,8 @@ export interface UpstreamRequestOptions {
   provider: string;
   model: string;
   log?: (message: string) => void;
+  /** 分段耗时：等到响应头（模型出图）用了多久、收完响应内容又用了多久 */
+  onTiming?: (timing: { headersMs: number; bodyMs: number; chars: number }) => void;
 }
 
 function callerGoneError(provider: string, model: string): ProviderError {
@@ -18,7 +20,7 @@ function callerGoneError(provider: string, model: string): ProviderError {
 export async function fetchUpstreamText(
   url: string,
   init: RequestInit,
-  { timeoutMs, callerSignal, provider, model, log }: UpstreamRequestOptions
+  { timeoutMs, callerSignal, provider, model, log, onTiming }: UpstreamRequestOptions
 ): Promise<{ response: Response; text: string }> {
   if (callerSignal.aborted) throw callerGoneError(provider, model);
 
@@ -32,9 +34,11 @@ export async function fetchUpstreamText(
   let response: Response | undefined;
   try {
     response = await fetch(url, { ...init, signal: controller.signal });
+    const headersMs = Date.now() - startedAt;
     log?.(`[OpenAI Proxy Debug] upstream status: ${response.status} (headers after ${elapsed()}, model ${model})`);
     const text = await response.text();
     log?.(`[Gateway timing] ${model}: body received after ${elapsed()}, ${text.length} chars`);
+    onTiming?.({ headersMs, bodyMs: Date.now() - startedAt - headersMs, chars: text.length });
     return { response, text };
   } catch (err: any) {
     if (callerSignal.aborted) throw callerGoneError(provider, model);

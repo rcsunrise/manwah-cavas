@@ -672,6 +672,11 @@ async function startServer() {
 
   app.post('/api/gateway/generate-image', requireUserOrInternal as any, async (req, res) => {
     try {
+      const gatewayStartedAt = Date.now();
+      /** 最后一次上游请求的分段耗时，随结果返回给调用方（摄影画册生成记录里显示） */
+      let lastUpstreamTiming: { headersMs: number; bodyMs: number; chars: number } | undefined;
+      /** 这次出图实际发给上游几次（含网络重试、空图重试、切备用通道），每次上游都可能计费 */
+      let upstreamCallCount = 0;
       let { prompt, model = "openai/gpt-image-2", generationIntent, aspectRatio = "1:1", images = [], resolution = "1K", seed, size, quality, format, output_format, background, moderation, mask } = req.body;
       const user = (req as any).user;
       // 扣点对象：服务端内部回环调用取内部请求头里的用户；外部请求只认登录凭证里的身份，
@@ -1377,10 +1382,11 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
 
           fileLog(`[OpenAI Proxy Debug] targetUrl: ${targetUrl}, isMultipart: ${isMultipart}`);
 
+          upstreamCallCount++;
           const { response: resObj, text } = await fetchUpstreamText(
             targetUrl,
             { method: "POST", headers: fetchHeaders, body: isMultipart ? formData : JSON.stringify(reqPayload) },
-            { timeoutMs: 300000, callerSignal: callerGone.signal, provider: currentProvider, model: finalModel, log: fileLog }
+            { timeoutMs: 300000, callerSignal: callerGone.signal, provider: currentProvider, model: finalModel, log: fileLog, onTiming: (t) => { lastUpstreamTiming = t; } }
           );
           if (!resObj.ok) {
             fileLog(`[OpenAI Proxy Debug] upstream ERROR! status: ${resObj.status}, response body: ${text}`);
@@ -1675,6 +1681,7 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
         const generateEndTime = Date.now();
         const durationSec = ((generateEndTime - generateStartTime) / 1000).toFixed(1);
         fileLog(`[Gateway timing] ${actualModelUsed}: upstream work finished after ${durationSec}s, starting billing and response`);
+        const upstreamTotalMs = generateEndTime - generateStartTime;
 
         if (!res.headersSent) {
           res.setHeader("X-Proxy-Provider", usedProvider);
@@ -1861,7 +1868,16 @@ Output ONLY the finalized premium English prompt for generating a photorealistic
           actualModel: actualModelUsed,
           cropRetentionRate,
           finalFitModeUsed,
-          softMaskComposite: Boolean(softMaskSource)
+          softMaskComposite: Boolean(softMaskSource),
+          // 分段耗时：模型出图（等响应头）/ 收图片数据 / 上游合计（含重试、下载图床图片）/ 网关合计（含扣点、尺寸处理）
+          timing: {
+            upstreamHeadersMs: lastUpstreamTiming?.headersMs,
+            upstreamBodyMs: lastUpstreamTiming?.bodyMs,
+            upstreamChars: lastUpstreamTiming?.chars,
+            upstreamTotalMs,
+            gatewayTotalMs: Date.now() - gatewayStartedAt,
+            upstreamCalls: upstreamCallCount
+          }
         }));
         res.end();
       } catch (e: any) {

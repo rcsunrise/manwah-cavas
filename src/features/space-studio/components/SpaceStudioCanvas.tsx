@@ -1,4 +1,5 @@
 // src/features/space-studio/components/SpaceStudioCanvas.tsx
+import { formatRenderTiming } from '../engine/renderTiming';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { getShotDisplayCode } from '../data/shotTemplates';
 import { buildShotExportFileName } from '../engine/exportFileName';
@@ -504,6 +505,8 @@ export const SpaceStudioCanvas: React.FC<SpaceStudioCanvasProps> = ({
       summaryTag?: string;
       /** 出图模型 · 时间 · 耗时 */
       genMeta?: string;
+      /** 分段耗时（鼠标悬停显示） */
+      genTiming?: string;
       genFallback?: boolean;
       isSelected: boolean;
       isFavorite?: boolean;
@@ -550,6 +553,7 @@ export const SpaceStudioCanvas: React.FC<SpaceStudioCanvasProps> = ({
         badgeColorClass: badgeColor,
         summaryTag: rev.metaSummary || rev.label || `版本 v${num}`,
         genMeta: formatGenerationMeta({ model: rev.generationModel, createdAt: rev.createdAt, durationMs: rev.generationDurationMs }),
+        genTiming: rev.generationTiming,
         genFallback: rev.generationFallback,
         isSelected,
         createdAt: rev.createdAt,
@@ -573,6 +577,7 @@ export const SpaceStudioCanvas: React.FC<SpaceStudioCanvasProps> = ({
             badgeColorClass: 'bg-blue-900/80 text-blue-300 border-blue-500/30',
             summaryTag: cand.summaryTag || `候选变体 ${cand.variantIndex || 1}`,
             genMeta: formatGenerationMeta({ model: cand.model, createdAt: cand.createdAt, durationMs: cand.durationMs }),
+            genTiming: formatRenderTiming((cand as any).timing, cand.durationMs) || undefined,
             genFallback: cand.isFallback,
             isSelected,
             isFavorite: cand.isFavorite,
@@ -1923,7 +1928,7 @@ export const SpaceStudioCanvas: React.FC<SpaceStudioCanvasProps> = ({
                     </span>
                     <span
                       className="text-[10px] text-neutral-400 font-mono truncate min-w-0"
-                      title={`当前展示: ${currentRevisionTitle}${currentRevisionGenMeta ? ` · ${currentRevisionGenMeta}` : ''}`}
+                      title={`当前展示: ${currentRevisionTitle}${currentRevisionGenMeta ? ` · ${currentRevisionGenMeta}` : ''}${currentRevision?.generationTiming ? `\n出图分段耗时：${currentRevision.generationTiming}` : ''}`}
                     >
                       {currentRevisionTitle}{currentRevisionGenMeta ? ` · ${currentRevisionGenMeta}` : ''}
                     </span>
@@ -2099,6 +2104,7 @@ export const SpaceStudioCanvas: React.FC<SpaceStudioCanvasProps> = ({
                     return (
                       <div
                         key={card.key}
+                        title={card.genTiming ? `出图分段耗时：${card.genTiming}` : undefined}
                         onClick={() => {
                           if (isRevisionSelectMode) {
                             if (card.itemType === 'revision' && card.canDelete) {

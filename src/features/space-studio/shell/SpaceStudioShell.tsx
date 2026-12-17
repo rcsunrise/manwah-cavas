@@ -118,6 +118,16 @@ import { SpaceStudioPersistenceService } from '../../../services/spaceStudioPers
 import { ClearRecordsModal } from '../components/modals/ClearRecordsModal';
 import { InpaintSubmitPayload } from '../components/CanvasInpaintModal';
 import { parseJsonResponse, getAuthHeaders } from '../../../utils/apiUtils';
+import { externalizeInlineImages } from '../engine/inlineImageUploader';
+import { postPosterJson } from '../../../utils/posterJob';
+import { SPACE_DEFAULT_IMAGE_MODEL } from '../../../config/imageModelRegistry';
+
+/** 默认模型改过时递增，已存的模型选择会被重置一次 */
+const SPACE_MODEL_DEFAULT_VERSION_KEY = 'space_studio_model_default_version';
+const SPACE_MODEL_DEFAULT_VERSION = '2026-12-17-gpt26flare';
+
+/** 镜头出图（基础机位 / 人物入座）前端最多等多久：服务端后台任务 15 分钟判失败，这里多留 1 分钟 */
+const RENDER_JOB_TIMEOUT_SEC = 16 * 60;
 
 interface SpaceStudioShellProps {
   projectId?: string;
@@ -1047,7 +1057,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
   // 渲染引擎配置选项 (系统默认使用商业旗舰 Gemini 3 Pro 深度空间透视与光影融合，默认 4:3 空间透视画幅，默认开启多模型故障自动轮换)
   const [computeConfig, setComputeConfig] = useState<RenderComputeConfig & { candidateCount?: number }>(() => {
     let initialAspect: ImageAspectRatio = '4:3';
-    let initialModel = 'gemini-3-pro-image-preview';
+    let initialModel: string = SPACE_DEFAULT_IMAGE_MODEL;
     let initialRes: RenderResolution = '2K';
     let initialFuncPos: 'closed' | 'open' = 'closed';
     let initialAutoFallback = true;
@@ -1057,7 +1067,17 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       if (savedAspect && ['4:3', '16:9', '3:4', '1:1', '9:16', '2:3'].includes(savedAspect)) {
         initialAspect = savedAspect;
       }
-      const savedModel = localStorage.getItem('space_studio_model');
+      // 12-17 默认改成 GPT 2.6 Flare（Gemini 系列回传图片常要几分钟，实测见 scripts/render-timing-bench.ts）：
+      // 以前存下的选择只在这次切换时作废一次，之后用户再选什么就记什么
+      let savedModel: string | null = null;
+      try {
+        if (localStorage.getItem(SPACE_MODEL_DEFAULT_VERSION_KEY) === SPACE_MODEL_DEFAULT_VERSION) {
+          savedModel = localStorage.getItem('space_studio_model');
+        } else {
+          localStorage.setItem(SPACE_MODEL_DEFAULT_VERSION_KEY, SPACE_MODEL_DEFAULT_VERSION);
+          localStorage.setItem('space_studio_model', SPACE_DEFAULT_IMAGE_MODEL);
+        }
+      } catch {}
       if (savedModel && savedModel !== 'gemini-nano-banana-2.1-preview') {
         initialModel = savedModel;
       }
@@ -2156,9 +2176,8 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
     const controller = new AbortController();
     abortControllersRef.current.set(targetShot.id, controller);
 
-    // 两步出图（GPT 换景 + Banana 精修）总耗时可达 4~6 分钟，放宽到 480s，避免前端先于服务端放弃
-    const renderTimeoutSec =
-      computeConfig.studioSwapRefinePass && computeConfig.renderMode === 'studio_swap' && targetShot.templateCode !== 'A00' ? 480 : 300;
+    // 出图走后台任务 + 长轮询，不再受单次请求 300 秒限制；服务端任务 15 分钟没结果自己判失败，前端多留 1 分钟
+    const renderTimeoutSec = RENDER_JOB_TIMEOUT_SEC;
     const timeout = setTimeout(() => {
       console.warn(`[SpaceStudioShell] 镜头 ${targetShot.templateCode} 渲染 ${renderTimeoutSec}s 超时，触发主动超时打断`);
       controller.abort(`Render timeout after ${renderTimeoutSec}s`);
@@ -2179,7 +2198,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
     );
 
     const activeSettings: GenerationSettings = {
-      model: customSettings?.model || computeConfig.model || 'gemini-3-pro-image-preview',
+      model: customSettings?.model || computeConfig.model || SPACE_DEFAULT_IMAGE_MODEL,
       resolution: (customSettings as any)?.resolution || computeConfig.resolution || '2K',
       aspectRatio: (customSettings as any)?.aspectRatio || targetShot.aspectRatio || computeConfig.aspectRatio,
       autoModelFallback: (customSettings as any)?.autoModelFallback ?? computeConfig.autoModelFallback,
@@ -2196,7 +2215,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       targetCode: targetShot.templateCode,
       status: 'compiling',
       progress: 15,
-      provider: activeSettings.model || 'gemini-3-pro-image-preview',
+      provider: activeSettings.model || SPACE_DEFAULT_IMAGE_MODEL,
       settings: activeSettings,
       createdAt: new Date().toISOString()
     };
@@ -2228,16 +2247,16 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
 
       // 调用后端 4 候选方案生成接口 (严格继承 A00 空间与家具世界，单变量改变 Camera DNA)
       const authHeaders = await getAuthHeaders();
-      const res = await fetch('/api/space/shoot/render-candidates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        signal: controller.signal,
-        body: JSON.stringify(payload)
-      });
-
-      const data = await parseJsonResponse<any>(res);
-      if (!data.success) {
-        throw new Error(data.error || data.message || `PROVIDER UNAVAILABLE: ${res.statusText}`);
+      // 后台任务：服务端先回任务号，这里长轮询取结果，出图再慢也不会撞上云端单次请求 300 秒上限。
+      // 参考图里的 base64 大图先传成地址（每张只传一次），服务端按地址取图，请求只剩几十 KB
+      const data = await postPosterJson(
+        '/api/space/shoot/render-candidates',
+        await externalizeInlineImages(projectId, payload).catch(() => payload),
+        authHeaders,
+        { jobsBase: '/api/space/shoot/jobs', signal: controller.signal }
+      );
+      if (!data?.success) {
+        throw new Error(data?.error || data?.message || 'PROVIDER UNAVAILABLE');
       }
 
       setCurrentJob((j) => (j ? { ...j, status: 'judging', progress: 85 } : null));
@@ -2718,9 +2737,9 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
     abortControllersRef.current.set(targetShot.id, controller);
 
     const timeout = setTimeout(() => {
-      console.warn(`[SpaceStudioShell] 镜头 ${targetShot.templateCode} 人物渲染 300s 超时，触发主动超时打断`);
-      controller.abort('Human pass timeout after 300s');
-    }, 300000);
+      console.warn(`[SpaceStudioShell] 镜头 ${targetShot.templateCode} 人物渲染 ${RENDER_JOB_TIMEOUT_SEC}s 超时，触发主动超时打断`);
+      controller.abort(`Human pass timeout after ${RENDER_JOB_TIMEOUT_SEC}s`);
+    }, RENDER_JOB_TIMEOUT_SEC * 1000);
     renderTimeoutsRef.current.set(targetShot.id, timeout);
     setRenderingShotIds((prev) => Array.from(new Set([...prev, targetShot.id])));
 
@@ -2756,7 +2775,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       targetCode: targetShot.templateCode,
       status: 'compiling',
       progress: 15,
-      provider: activeSettings.model || 'gemini-3-pro-image-preview',
+      provider: activeSettings.model || SPACE_DEFAULT_IMAGE_MODEL,
       settings: activeSettings,
       createdAt: new Date().toISOString()
     };
@@ -2806,16 +2825,16 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       setCurrentJob((j) => (j ? { ...j, status: 'generating', progress: 40, promptSnapshot: payload.promptSnapshot } : null));
 
       const authHeaders = await getAuthHeaders();
-      const res = await fetch('/api/space/shoot/render-candidates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        signal: controller.signal,
-        body: JSON.stringify(payload)
-      });
-
-      const data = await parseJsonResponse<any>(res);
-      if (!data.success) {
-        throw new Error(data.error || data.message || `FAILED: ${res.statusText}`);
+      // 后台任务：服务端先回任务号，这里长轮询取结果，出图再慢也不会撞上云端单次请求 300 秒上限。
+      // 参考图里的 base64 大图先传成地址（每张只传一次），服务端按地址取图，请求只剩几十 KB
+      const data = await postPosterJson(
+        '/api/space/shoot/render-candidates',
+        await externalizeInlineImages(projectId, payload).catch(() => payload),
+        authHeaders,
+        { jobsBase: '/api/space/shoot/jobs', signal: controller.signal }
+      );
+      if (!data?.success) {
+        throw new Error(data?.error || data?.message || 'FAILED');
       }
 
       setCurrentJob((j) => (j ? { ...j, status: 'judging', progress: 85 } : null));
@@ -2974,7 +2993,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       targetCode: targetShot.templateCode,
       status: 'generating',
       progress: 30,
-      provider: computeConfig.model || 'gemini-3-pro-image-preview',
+      provider: computeConfig.model || SPACE_DEFAULT_IMAGE_MODEL,
       settings: {
         model: computeConfig.model,
         resolution: computeConfig.resolution,
@@ -3003,7 +3022,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
           promptSupplement: params.promptSupplement,
           roomName: selectedSpace.name.split(' (')[0],
           styleName: selectedStyle.name.split(' (')[0],
-          preferredModel: computeConfig.model || 'gemini-3-pro-image-preview',
+          preferredModel: computeConfig.model || SPACE_DEFAULT_IMAGE_MODEL,
           aspectRatio: params.targetAspectRatio,
           resolution: computeConfig.resolution || '2K',
           originalScenePrompt: currentPositivePrompt,
@@ -3160,7 +3179,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       targetCode: targetShot.templateCode,
       status: 'generating',
       progress: 30,
-      provider: computeConfig.model || 'gemini-3-pro-image-preview',
+      provider: computeConfig.model || SPACE_DEFAULT_IMAGE_MODEL,
       settings: {
         model: computeConfig.model,
         resolution: computeConfig.resolution,
@@ -3191,7 +3210,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
           editMode: payload.editMode,
           roomName: selectedSpace.name.split(' (')[0],
           styleName: selectedStyle.name.split(' (')[0],
-          preferredModel: computeConfig.model || 'gemini-3-pro-image-preview',
+          preferredModel: computeConfig.model || SPACE_DEFAULT_IMAGE_MODEL,
           aspectRatio: computeConfig.aspectRatio || '4:3',
           resolution: computeConfig.resolution || '2K',
           productName: primaryProductForCanvas?.name

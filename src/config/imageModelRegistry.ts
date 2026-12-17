@@ -258,6 +258,12 @@ export function getModelById(modelId: string): ClientImageModelItem {
  * 多模型故障自动轮换顺序（前后端共用的唯一真值）：
  * 主模型失败后按此顺序顺延重试，已作为主模型的条目自动跳过。
  */
+/**
+ * 摄影画册默认出图模型（12-17 起）：GPT 2.6 Flare 只回图片地址，2K 实测约 1 分钟；
+ * Gemini 系列把整张图塞在响应里，天token 回传时快时慢（同样 2.8MB 实测 19 秒 / 203 秒 / 300 秒没传完）
+ */
+export const SPACE_DEFAULT_IMAGE_MODEL = 'openai/gpt-image-2.6-flare-c';
+
 export const SPACE_AUTO_FALLBACK_MODELS: readonly { id: string; label: string }[] = [
   { id: 'gemini-3.1-flash-image-preview', label: 'Gemini 3.1' },
   { id: 'openai/gpt-image-2.5-flare-c', label: 'GPT 2.5 Flare' },
