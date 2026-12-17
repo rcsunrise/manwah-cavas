@@ -1060,7 +1060,8 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
     let initialModel: string = SPACE_DEFAULT_IMAGE_MODEL;
     let initialRes: RenderResolution = '2K';
     let initialFuncPos: 'closed' | 'open' = 'closed';
-    let initialAutoFallback = true;
+    // 自动轮换默认关：没打开就只用选中的模型
+    let initialAutoFallback = false;
     let initialRenderMode: 'orchestration' | 'studio_swap' = 'orchestration';
     if (typeof window !== 'undefined') {
       const savedAspect = localStorage.getItem('space_studio_aspect_ratio') as ImageAspectRatio;
@@ -2766,7 +2767,9 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       resolution: computeConfig.resolution,
       aspectRatio: humanPassAspectRatio,
       seed: computeConfig.seed,
-      useRandomSeed: computeConfig.seed === undefined
+      useRandomSeed: computeConfig.seed === undefined,
+      // 以前漏传，服务端当成开启，人物版不管开关都会轮换
+      autoModelFallback: computeConfig.autoModelFallback === true
     };
 
     const initialJob: GenerationJob = {
@@ -4076,7 +4079,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
           onUploadShotPhoto={(file) => handleUploadShotPhoto(activeShot.id, file)}
           onPasteShotPhoto={() => handlePasteShotPhoto(activeShot.id)}
           hasGenerations={Boolean(sceneMaster || shots.some((s) => s.revisions && s.revisions.length > 0))}
-          autoModelFallback={computeConfig.autoModelFallback !== false}
+          autoModelFallback={computeConfig.autoModelFallback === true}
           onEnableAutoFallback={() => handleUpdateComputeConfig({ autoModelFallback: true })}
         />
 

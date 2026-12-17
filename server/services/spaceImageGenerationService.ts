@@ -1828,7 +1828,8 @@ CORE INVARIANTS:
         aspectRatio === '3:2' ? '3:2' :
         aspectRatio || '4:3';
 
-      const isAutoFallback = input.autoModelFallback !== false;
+      // 只有明确打开“多模型故障自动轮换”才换模型；没传（以前人物版就没传）一律只用选中的模型（12-17 用户要求）
+      const isAutoFallback = input.autoModelFallback === true;
       primaryModel = targetModel;
       // 两步出图：衍生镜头第一步固定用 GPT 2.5 Flare 换景保构图
       const useRefinePass = Boolean(input.studioSwapRefinePass) && useStudioSwapDirective && shotCode !== 'A00';

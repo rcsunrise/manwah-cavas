@@ -46,6 +46,11 @@ export class GcsAssetStorage implements AssetObjectStorage {
   private static instance: GcsAssetStorage;
   private gcsStorage: Storage | null = null;
   private isGcsAvailable: boolean = false;
+  /**
+   * 本机开发：Supabase 备份网络不通时每次要等十几秒才失败（12-17 local-upload 实测 14.3 秒），
+   * 失败后 5 分钟内直接跳过、存本地。生产环境不跳过（云端靠它保证重启不丢图）。
+   */
+  private supabaseBackupSkipUntil = 0;
   private strictGcsMode: boolean = false;
 
   private defaultBucket: string = 'manwah-space-generated-prod';
@@ -280,17 +285,27 @@ export class GcsAssetStorage implements AssetObjectStorage {
 
     // 2. Supabase Storage 云端持久层自动容灾 (当 GCS 写入受阻/无桶权限时，确保 Cloud Run 容器重启后原图绝不丢失)
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-    if (!isTestEnv && !isCorruptedFallbackSvgBuffer(buffer, objectKey)) {
-      try {
-        const sbKey = `space-storage/${sanitizedKey.replace(/^\/+/, '')}`;
-        const { error: sbErr } = await supabaseAdmin.storage
-          .from(SUPABASE_FALLBACK_BUCKET)
-          .upload(sbKey, buffer, {
-            contentType,
-            cacheControl: '31536000',
-            upsert: true
-          });
-        if (!sbErr) {
+    const isProduction = process.env.NODE_ENV === 'production';
+    const skipSupabaseBackup = !isProduction && Date.now() < this.supabaseBackupSkipUntil;
+    if (!isTestEnv && !skipSupabaseBackup && !isCorruptedFallbackSvgBuffer(buffer, objectKey)) {
+      const sbKey = `space-storage/${sanitizedKey.replace(/^\/+/, '')}`;
+      const backup = async (): Promise<boolean> => {
+        try {
+          const { error: sbErr } = await supabaseAdmin.storage
+            .from(SUPABASE_FALLBACK_BUCKET)
+            .upload(sbKey, buffer, { contentType, cacheControl: '31536000', upsert: true });
+          if (!sbErr) return true;
+          console.warn(`[GcsAssetStorage.put] Supabase Storage backup warning for ${objectKey}:`, sbErr.message);
+          if (/fetch failed|ECONNRESET|ETIMEDOUT|socket|network/i.test(sbErr.message || '')) this.supabaseBackupSkipUntil = Date.now() + 5 * 60_000;
+        } catch (sbCatchErr: any) {
+          console.warn(`[GcsAssetStorage.put] Supabase Storage backup exception for ${objectKey}:`, sbCatchErr?.message);
+          this.supabaseBackupSkipUntil = Date.now() + 5 * 60_000;
+        }
+        return false;
+      };
+      if (isProduction) {
+        // 云端：等备份写完再返回（多实例 / 容器重启时只能从 Supabase 取回）
+        if (await backup()) {
           return {
             storageProvider: 'local_fallback',
             bucket: SUPABASE_FALLBACK_BUCKET,
@@ -299,11 +314,10 @@ export class GcsAssetStorage implements AssetObjectStorage {
             sha256,
             contentType
           };
-        } else {
-          console.warn(`[GcsAssetStorage.put] Supabase Storage backup warning for ${objectKey}:`, sbErr.message);
         }
-      } catch (sbCatchErr: any) {
-        console.warn(`[GcsAssetStorage.put] Supabase Storage backup exception for ${objectKey}:`, sbCatchErr?.message);
+      } else {
+        // 本机：图已写进本地磁盘，先返回给前端，备份在后台慢慢传（12-17 以前每张图要多等十几秒）
+        void backup();
       }
     }
 

@@ -93,11 +93,45 @@ export const CHOREOGRAPHY_PRESET_SCENARIOS = [
   }
 ];
 
+/** 超过这个长度的 data URL 先缩小再发（云端请求体有上限，12-17 上传原图参考图报 413） */
+const CHOREOGRAPHY_INLINE_MAX_CHARS = 1_500_000;
+/** 服务端识别前会缩到 1280px，这里留一点余量 */
+const CHOREOGRAPHY_MAX_EDGE = 1600;
+
+/** 把大 data URL 缩到长边 1600px 的 JPEG；不是 data URL、已经够小或浏览器不支持时原样返回 */
+export async function shrinkChoreographyImage(src?: string): Promise<string | undefined> {
+  if (!src || !src.startsWith('data:image/') || src.length <= CHOREOGRAPHY_INLINE_MAX_CHARS) return src;
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return src;
+  try {
+    const blob = await (await fetch(src)).blob();
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, CHOREOGRAPHY_MAX_EDGE / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return src;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close?.();
+    return canvas.toDataURL('image/jpeg', 0.88);
+  } catch {
+    return src;
+  }
+}
+
 export class SpaceHumanChoreographyClientService {
   /**
    * 请求后端 AI 构思与角色资产库匹配
    */
   public static async choreographLayout(payload: ChoreographLayoutPayload): Promise<ChoreographedLayoutResult> {
+    const [imageUrl, imageBase64, referenceImageUrl, referenceImageBase64] = await Promise.all([
+      shrinkChoreographyImage(payload.imageUrl),
+      shrinkChoreographyImage(payload.imageBase64),
+      shrinkChoreographyImage(payload.referenceImageUrl),
+      shrinkChoreographyImage(payload.referenceImageBase64)
+    ]);
     const response = await fetch('/api/space/human/choreograph-layout', {
       method: 'POST',
       headers: {
@@ -106,10 +140,10 @@ export class SpaceHumanChoreographyClientService {
       body: JSON.stringify({
         projectId: payload.projectId || 'manwah-space-default',
         prompt: payload.prompt,
-        imageUrl: payload.imageUrl,
-        imageBase64: payload.imageBase64,
-        referenceImageUrl: payload.referenceImageUrl,
-        referenceImageBase64: payload.referenceImageBase64,
+        imageUrl: imageUrl,
+        imageBase64: imageBase64,
+        referenceImageUrl: referenceImageUrl,
+        referenceImageBase64: referenceImageBase64,
         characterCount: payload.characterCount,
         furnitureInventory: payload.furnitureInventory,
         model: payload.model || 'gpt-6.1-sol',

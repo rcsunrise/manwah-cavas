@@ -256,6 +256,8 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
   // 正在生成状态多阶段演进提示
   const [generationPhase, setGenerationPhase] = useState<number>(1);
   const [generationProgress, setGenerationProgress] = useState<number>(15);
+  // 真实已等待时间：以前进度条 20 秒就走到 95% 停住，看着像几十秒就该出图，实际常要几分钟
+  const [generationElapsedSec, setGenerationElapsedSec] = useState(0);
 
   useEffect(() => {
     let interval: any = null;
@@ -264,16 +266,16 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
 
     if (isGeneratingHuman) {
       setGenerationPhase(1);
-      setGenerationProgress(22);
+      setGenerationProgress(5);
+      setGenerationElapsedSec(0);
+      const startedAt = Date.now();
 
+      // 按真实时间走：约 60 秒到 63%、2 分钟到 86%，之后慢慢逼近 95%（GPT 一张约 1 分钟，失败轮换会更久）
       interval = setInterval(() => {
-        setGenerationProgress(prev => {
-          if (prev < 48) return prev + 7;
-          if (prev < 82) return prev + 3;
-          if (prev < 95) return prev + 1;
-          return 95;
-        });
-      }, 700);
+        const sec = (Date.now() - startedAt) / 1000;
+        setGenerationElapsedSec(Math.floor(sec));
+        setGenerationProgress(Math.min(95, Math.round(5 + 90 * (1 - Math.exp(-sec / 60)))));
+      }, 1000);
 
       step2Timer = setTimeout(() => {
         setGenerationPhase(2);
@@ -755,14 +757,14 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
 
             {/* 多模型故障自动轮换开关 (Auto-Fallback) */}
             <div className={`p-2 rounded-lg border transition-all ${
-              cfg.autoModelFallback !== false
+              cfg.autoModelFallback === true
                 ? isLight ? 'bg-amber-50/70 border-amber-300' : 'bg-amber-500/10 border-amber-500/25'
                 : isLight ? 'bg-stone-50 border-stone-200' : 'bg-black/30 border-white/5'
             }`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${
-                    cfg.autoModelFallback !== false ? 'text-amber-500' : isLight ? 'text-stone-400' : 'text-neutral-500'
+                    cfg.autoModelFallback === true ? 'text-amber-500' : isLight ? 'text-stone-400' : 'text-neutral-500'
                   }`} />
                   <span className={`text-[11px] font-bold truncate ${isLight ? 'text-stone-800' : 'text-neutral-200'}`}>
                     多模型故障自动轮换
@@ -770,22 +772,22 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onChangeComputeConfig?.({ autoModelFallback: cfg.autoModelFallback === false ? true : false })}
+                  onClick={() => onChangeComputeConfig?.({ autoModelFallback: cfg.autoModelFallback !== true })}
                   className={`relative inline-flex h-4.5 w-8 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    cfg.autoModelFallback !== false ? 'bg-amber-500' : isLight ? 'bg-stone-300' : 'bg-neutral-700'
+                    cfg.autoModelFallback === true ? 'bg-amber-500' : isLight ? 'bg-stone-300' : 'bg-neutral-700'
                   }`}
-                  title={cfg.autoModelFallback !== false ? '点击关闭自动轮换，严格直连当前选定模型' : '点击开启自动轮换，当前模型失败时自动重试备选模型'}
+                  title={cfg.autoModelFallback === true ? '点击关闭自动轮换，严格直连当前选定模型' : '点击开启自动轮换，当前模型失败时自动重试备选模型'}
                 >
                   <span
                     aria-hidden="true"
                     className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      cfg.autoModelFallback !== false ? 'translate-x-3.5' : 'translate-x-0'
+                      cfg.autoModelFallback === true ? 'translate-x-3.5' : 'translate-x-0'
                     }`}
                   />
                 </button>
               </div>
               <p className={`text-[9.5px] mt-1 leading-relaxed ${isLight ? 'text-stone-500' : 'text-neutral-400'}`}>
-                {cfg.autoModelFallback !== false
+                {cfg.autoModelFallback === true
                   ? `✓ 开启中：若主模型超时或无图，自动按序轮试 ${describeFallbackChain(cfg.model)}，确保出图成功率。`
                   : '✕ 已关闭：仅严格直连当前模型，遇超时或接口异常直接报错，绝不降级为保底简图。'}
               </p>
@@ -1926,7 +1928,7 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
               <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
                 isLight ? 'bg-purple-100 text-purple-900 border-purple-200' : 'bg-purple-500/20 text-purple-300 border-purple-500/30'
               }`}>
-                每次 4 候选
+                每次 1 张
               </span>
             </div>
 
@@ -2013,9 +2015,8 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin text-amber-300 shrink-0" />
                     <span className="text-xs tracking-wider text-white font-bold">
-                      {((cfg as any).candidateCount || 1) > 1
-                        ? `正在为 ${getShotDisplayCode(activeShot)} 生成 ${((cfg as any).candidateCount || 4)} 张人物版候选... (${generationProgress}%)`
-                        : `正在为 ${activeShot.templateCode} 生成精修人物版方案... (${generationProgress}%)`}
+                      {/* 人物版固定每次 1 张（SpaceStudioShell 人物入座请求 candidateCount: 1），不跟“1 张 / 4 张变体”走 */}
+                      {`正在为 ${getShotDisplayCode(activeShot)} 生成人物版... (${generationProgress}%)`}
                     </span>
                   </>
                 ) : (
@@ -2055,7 +2056,7 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
                     <span>AI 人物版方案生成中</span>
                   </div>
                   <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-purple-500/25 text-purple-900 dark:text-amber-300 font-extrabold border border-purple-500/30">
-                    进度 {generationProgress}%
+                    已等 {Math.floor(generationElapsedSec / 60)}:{String(generationElapsedSec % 60).padStart(2, '0')} · {generationProgress}%
                   </span>
                 </div>
 

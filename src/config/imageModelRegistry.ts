@@ -264,11 +264,15 @@ export function getModelById(modelId: string): ClientImageModelItem {
  */
 export const SPACE_DEFAULT_IMAGE_MODEL = 'openai/gpt-image-2.6-flare-c';
 
+/**
+ * 自动轮换顺序：GPT 在前（只回地址，1 分钟左右），Gemini 3.1 放最后。
+ * 12-17 本机日志：3-c 被天token 在 61 秒断开后先换 3.1，3.1 收图卡满 300 秒才轮到 GPT，一张图合计 6–8 分钟
+ */
 export const SPACE_AUTO_FALLBACK_MODELS: readonly { id: string; label: string }[] = [
-  { id: 'gemini-3.1-flash-image-preview', label: 'Gemini 3.1' },
-  { id: 'openai/gpt-image-2.5-flare-c', label: 'GPT 2.5 Flare' },
   { id: 'openai/gpt-image-2.6-flare-c', label: 'GPT 2.6 Flare' },
-  { id: 'gpt-image-2-c', label: 'GPT 2-c' }
+  { id: 'openai/gpt-image-2.5-flare-c', label: 'GPT 2.5 Flare' },
+  { id: 'gpt-image-2-c', label: 'GPT 2-c' },
+  { id: 'gemini-3.1-flash-image-preview', label: 'Gemini 3.1' }
 ];
 
 export function describeFallbackChain(primaryModel: string): string {

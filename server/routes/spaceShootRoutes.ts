@@ -1067,7 +1067,7 @@ export function capEmptyPlateResolution(resolution: unknown): string {
 
 /** 与出图相同的开关：只有未关闭「多模型故障自动轮换」时才尝试备用模型 */
 export function getEmptyPlateModelChain(preferredModel: string, autoModelFallback?: boolean): string[] {
-  if (autoModelFallback === false) return [preferredModel];
+  if (autoModelFallback !== true) return [preferredModel];
   const backups = SPACE_AUTO_FALLBACK_MODELS.map((m) => m.id).filter((id) => id !== preferredModel);
   return [preferredModel, ...backups.slice(0, EMPTY_PLATE_MAX_BACKUP_MODELS)];
 }
