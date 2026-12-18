@@ -259,20 +259,37 @@ export function getModelById(modelId: string): ClientImageModelItem {
  * 主模型失败后按此顺序顺延重试，已作为主模型的条目自动跳过。
  */
 /**
- * 摄影画册默认出图模型（12-17 起）：GPT 2.6 Flare 只回图片地址，2K 实测约 1 分钟；
- * Gemini 系列把整张图塞在响应里，天token 回传时快时慢（同样 2.8MB 实测 19 秒 / 203 秒 / 300 秒没传完）
+ * 摄影画册出图模型只留三个（12-17 用新换景设定在 A04 / A06 上对比 14 个模型后定）：
+ * - Nano Banana 3-c：默认。在实拍图上局部改，取景与家具最贴原图，0.5W 每张
+ * - Nano Banana 2.1：同样贴原图，备用
+ * - GPT 2.6 Flare：材质最像母版、只回地址最快，但整张重画、家具会轻微偏移
+ * 去掉的：Seedream 5.5 / Nano Banana 3 / Gemini 2.5 Flash（网关没有渠道）、gpt-image-2-all（只收公开 URL）、
+ * Gemini 3 Pro（窗景像贴片、拉远、最贵）、Gemini 3.1（连接常断）、GPT 2.5 系列与 2-c（回传卡 300 秒）、
+ * gpt-image-2 与 2.6 Sunburst（拉远或画幅不对）。
  */
-export const SPACE_DEFAULT_IMAGE_MODEL = 'openai/gpt-image-2.6-flare-c';
+export const SPACE_SELECTABLE_MODELS: readonly { id: string; label: string; family: string; tag: string; title: string }[] = [
+  { id: 'gemini-nano-banana-3-c', label: 'Nano Banana 3-c', family: 'Nano Banana', tag: '3-c', title: 'Nano Banana 3-c（默认 · 取景与家具最贴实拍 · 按次 0.5W）' },
+  { id: 'gemini-nano-banana-2.1-preview', label: 'Nano Banana 2.1', family: 'Nano Banana', tag: '2.1', title: 'Nano Banana 2.1（备用 · 贴实拍 · 2K 0.5W / 4K 1W）' },
+  { id: 'openai/gpt-image-2.6-flare-c', label: 'GPT 2.6 Flare', family: 'GPT 2.6', tag: 'Flare', title: 'GPT 2.6 Flare（材质最像母版 · 出图最快 · 家具可能轻微偏移）' }
+];
+
+export const SPACE_DEFAULT_IMAGE_MODEL = 'gemini-nano-banana-3-c';
+
+/** 已存的模型选择不在可选名单里（以前的 3 Pro、3.1、Sunburst 等）时回到默认模型 */
+export function normalizeSpaceModelChoice(modelId: string | null | undefined): string {
+  const id = String(modelId || '').trim();
+  const hit = SPACE_SELECTABLE_MODELS.find((m) => m.id === id || m.id.replace(/^openai\//, '') === id.replace(/^openai\//, ''));
+  return hit ? hit.id : SPACE_DEFAULT_IMAGE_MODEL;
+}
 
 /**
- * 自动轮换顺序：GPT 在前（只回地址，1 分钟左右），Gemini 3.1 放最后。
- * 12-17 本机日志：3-c 被天token 在 61 秒断开后先换 3.1，3.1 收图卡满 300 秒才轮到 GPT，一张图合计 6–8 分钟
+ * 自动轮换顺序（只在面板开关打开时生效）：GPT 2.6 Flare → Nano Banana 3-c → Nano Banana 2.1，已作为主模型的跳过。
+ * GPT 只回地址，不受本机收大图卡 300 秒影响，放第一个。
  */
 export const SPACE_AUTO_FALLBACK_MODELS: readonly { id: string; label: string }[] = [
   { id: 'openai/gpt-image-2.6-flare-c', label: 'GPT 2.6 Flare' },
-  { id: 'openai/gpt-image-2.5-flare-c', label: 'GPT 2.5 Flare' },
-  { id: 'gpt-image-2-c', label: 'GPT 2-c' },
-  { id: 'gemini-3.1-flash-image-preview', label: 'Gemini 3.1' }
+  { id: 'gemini-nano-banana-3-c', label: 'Nano Banana 3-c' },
+  { id: 'gemini-nano-banana-2.1-preview', label: 'Nano Banana 2.1' }
 ];
 
 export function describeFallbackChain(primaryModel: string): string {

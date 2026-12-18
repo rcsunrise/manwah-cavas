@@ -1,5 +1,5 @@
 // src/features/space-studio/components/SpaceStudioRightPanel.tsx
-import { SPACE_DEFAULT_IMAGE_MODEL } from '../../../config/imageModelRegistry';
+import { SPACE_DEFAULT_IMAGE_MODEL, SPACE_SELECTABLE_MODELS } from '../../../config/imageModelRegistry';
 import React, { useState, useEffect } from 'react';
 import { getShotDisplayCode } from '../data/shotTemplates';
 import { motion } from 'motion/react';
@@ -637,7 +637,7 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
           </div>
 
           {/* ═════════════════════════════════════════════════════════════
-              生图计算模型选项 (支持 Gemini + GPT Image 2 快捷切换)
+              生图计算模型选项（Nano Banana 3-c / 2.1 / GPT 2.6 Flare）
           ═════════════════════════════════════════════════════════════ */}
           <div className={`p-2.5 rounded-xl border space-y-2 transition-all ${
             isLight ? 'bg-white border-stone-200/90 shadow-2xs' : 'bg-[#161822] border-white/10'
@@ -650,76 +650,37 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
               <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono border ${
                 isLight ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
               }`}>
-                {cfg.model.includes('gemini-3-pro')
-                  ? 'Gemini 3 Pro (旗舰)'
-                  : cfg.model.includes('gemini-3.1')
-                  ? 'Gemini 3.1 Flash (高精)'
-                  : cfg.model.includes('nano-banana-3-c')
-                  ? 'Nano Banana 3-c (按次)'
-                  : cfg.model.includes('nano-banana-3')
-                  ? 'Nano Banana 3'
-                  : cfg.model.includes('banana')
-                  ? 'Nano Banana 2.1 (极速)'
-                  : cfg.model.includes('gpt')
-                  ? 'OpenAI GPT Image 2'
-                  : 'Gemini 3 Pro (旗舰)'}
+                {SPACE_SELECTABLE_MODELS.find((m) => m.id === cfg.model || m.id.replace(/^openai\//, '') === cfg.model.replace(/^openai\//, ''))?.label || cfg.model}
               </span>
             </div>
 
-            {/* 模型快捷切换 Tabs: Gemini 3 Pro (商业旗舰) | Gemini 3.1 Flash (高精主力) | GPT Image 2 (写实微调) */}
+            {/* 模型快捷切换：只留 Nano Banana 3-c（默认）/ Nano Banana 2.1 / GPT 2.6 Flare（12-17 对比后定，见 SPACE_SELECTABLE_MODELS） */}
             <div className={`grid grid-cols-3 gap-1 p-1 rounded-lg border ${
               isLight ? 'bg-stone-100 border-stone-200' : 'bg-black/40 border-white/5'
             }`}>
-              <button
-                type="button"
-                onClick={() => onChangeComputeConfig?.({ model: 'gemini-3-pro-image-preview' })}
-                className={`py-1 px-1 rounded-md text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 min-w-0 leading-tight transition-all cursor-pointer ${
-                  cfg.model.includes('gemini-3-pro')
-                    ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
-                    : isLight ? 'text-stone-600 hover:text-stone-900 hover:bg-white' : 'text-neutral-400 hover:text-white hover:bg-white/5'
-                }`}
-                title="Gemini 3 Pro (商业旗舰 · 3D空间透视与光影深度融合 · 推荐)"
-              >
-                <span className="flex items-center gap-1 whitespace-nowrap">
-                  <Sparkles className="w-3 h-3 text-amber-950" />
-                  <span>Gemini 3</span>
-                </span>
-                <span className="text-[8px] px-1 py-0.2 rounded bg-black/10 font-mono font-normal">Pro</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onChangeComputeConfig?.({ model: 'gemini-3.1-flash-image-preview' })}
-                className={`py-1 px-1 rounded-md text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 min-w-0 leading-tight transition-all cursor-pointer ${
-                  cfg.model.includes('gemini-3.1')
-                    ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
-                    : isLight ? 'text-stone-600 hover:text-stone-900 hover:bg-white' : 'text-neutral-400 hover:text-white hover:bg-white/5'
-                }`}
-                title="Gemini 3.1 Flash Image (高精主力 · 快速出图)"
-              >
-                <span className="flex items-center gap-1 whitespace-nowrap">
-                  <Sparkles className="w-3 h-3" />
-                  <span>Gemini</span>
-                </span>
-                <span className="text-[8px] px-1 py-0.2 rounded bg-black/10 font-mono font-normal">3.1</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onChangeComputeConfig?.({ model: 'openai/gpt-image-2.6-flare-c' })}
-                className={`py-1 px-1 rounded-md text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 min-w-0 leading-tight transition-all cursor-pointer ${
-                  cfg.model.includes('gpt')
-                    ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
-                    : isLight ? 'text-stone-600 hover:text-stone-900 hover:bg-white' : 'text-neutral-400 hover:text-white hover:bg-white/5'
-                }`}
-                title="GPT Image 2.6 Flare（默认）· 下拉可切换 2.6 Sunburst 等"
-              >
-                <span className="flex items-center gap-1 whitespace-nowrap">
-                  <Cpu className="w-3 h-3" />
-                  <span>GPT 2.6</span>
-                </span>
-                <span className="text-[8px] px-1 py-0.2 rounded bg-black/10 font-mono font-normal">Flare</span>
-              </button>
+              {SPACE_SELECTABLE_MODELS.map((m) => {
+                const active = cfg.model === m.id || cfg.model.replace(/^openai\//, '') === m.id.replace(/^openai\//, '');
+                const Icon = m.id.includes('gpt') ? Cpu : Sparkles;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeComputeConfig?.({ model: m.id })}
+                    className={`py-1 px-1 rounded-md text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 min-w-0 leading-tight transition-all cursor-pointer ${
+                      active
+                        ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20'
+                        : isLight ? 'text-stone-600 hover:text-stone-900 hover:bg-white' : 'text-neutral-400 hover:text-white hover:bg-white/5'
+                    }`}
+                    title={m.title}
+                  >
+                    <span className="flex items-center gap-1 whitespace-nowrap">
+                      <Icon className="w-3 h-3" />
+                      <span>{m.family}</span>
+                    </span>
+                    <span className="text-[8px] px-1 py-0.2 rounded bg-black/10 font-mono font-normal">{m.tag}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* 细分子模型与引擎参数下拉 */}
@@ -732,26 +693,11 @@ export const SpaceStudioRightPanel: React.FC<SpaceStudioRightPanelProps> = ({
                   isLight ? 'bg-stone-50 border-stone-200 text-stone-900' : 'bg-black/50 border-white/10 text-amber-300'
                 }`}
               >
-                <optgroup label="Google Gemini 家族 (旗舰推荐)" className={isLight ? 'bg-white text-stone-800' : 'bg-[#161822] text-neutral-200'}>
-                  <option value="gemini-3-pro-image-preview">Gemini 3 Pro Image (商业旗舰 · 3D空间透视与光影融合)</option>
-                  <option value="gemini-3.1-flash-image-preview">Gemini 3.1 Flash Image (高精主力 · 快速响应)</option>
-                  <option value="gemini-nano-banana-2.1-preview">Nano Banana 2.1 (极速草图 · 轻量多图融合)</option>
-                  <option value="gemini-nano-banana-3">Nano Banana 3 (生图与编辑 · 最高 8K)</option>
-                  <option value="gemini-nano-banana-3-c">Nano Banana 3-c (按次特价)</option>
-                  <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image (超低延迟)</option>
-                </optgroup>
-                <optgroup label="OpenAI GPT Image 家族" className={isLight ? 'bg-white text-stone-800' : 'bg-[#161822] text-neutral-200'}>
-                  <option value="openai/gpt-image-2.6-flare-c">GPT 2.6 Flare (默认 · 产品保真与中文排版准确)</option>
-                  <option value="openai/gpt-image-2.6-sunburst-c">GPT 2.6 Sunburst (高质量终稿 · 光影质感更细腻)</option>
-                  <option value="openai/gpt-image-2.5-flare-c">GPT 2.5 Flare (换景保透视)</option>
-                  <option value="gpt-image-2">GPT Image 2 (电影级写实 · 材质保护)</option>
-                  <option value="gpt-image-2-c">GPT Image 2-c (高一致性母版)</option>
-                  <option value="gpt-image-2-all">GPT Image 2-all (全能写实增强)</option>
-                  <option value="openai/gpt-image-2.5-sunburst-c">GPT 2.5 Sunburst (旗舰级高光细节 · 质感重绘)</option>
-                </optgroup>
-                <optgroup label="豆包 Seedream" className={isLight ? 'bg-white text-stone-800' : 'bg-[#161822] text-neutral-200'}>
-                  <option value="doubao-seedream-5-5">Seedream 5.5 (多参考图生图 · 2K/4K，1K 按 2K 出)</option>
-                </optgroup>
+                {SPACE_SELECTABLE_MODELS.map((m) => (
+                  <option key={m.id} value={m.id} className={isLight ? 'bg-white text-stone-800' : 'bg-[#161822] text-neutral-200'}>
+                    {m.title}
+                  </option>
+                ))}
               </select>
             </div>
 

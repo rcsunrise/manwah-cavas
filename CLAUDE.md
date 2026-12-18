@@ -50,10 +50,12 @@
 - 镜头出图 POST /api/space/shoot/render-candidates（基础机位和人物入座都是它）走后台任务：和海报同一套 posterJobs.ts，前端 postPosterJson(jobsBase '/api/space/shoot/jobs')，前端最多等 16 分钟（RENDER_JOB_TIMEOUT_SEC）。以前同步等，3-c 一张图常超 5 分钟被取消（12-16 A06）。“打断”只停止等待，后台照跑照扣点。
 - 工程里的 base64 大图由 inlineImageUploader.ts 上传一次换成地址（键名同服务端 externalizeSnapshotImages）；保存工程、出图请求都只传地址。以前每次自动保存都整份上传，云端 413。
 - Gemini 3 Pro 发给网关的名字是 gemini-3-pro-image-preview；不带 -preview 的没有渠道。
-- 默认模型 GPT 2.6 Flare（SPACE_DEFAULT_IMAGE_MODEL，12-17）：模型出图各家都 25–55 秒，Gemini 系列慢在天token 回传整张图（同样 2.8MB 实测 19 秒 / 203 秒 / 300 秒没传完），GPT 只回地址。已存的模型选择按 space_studio_model_default_version 重置一次。实测脚本 scripts/render-timing-bench.ts；每张图分段耗时打在服务端日志“用时 …”，生成记录悬停也能看。
-- 自动轮换只在面板“多模型故障自动轮换”明确打开时生效（服务端 autoModelFallback === true，默认关）；以前人物版漏传开关被当成开启。轮换顺序 GPT 2.6 → GPT 2.5 → GPT 2-c → Gemini 3.1（3.1 收图常卡满 300 秒）。天token 的 3-c 通道 61 秒内没开始回图就断开（UND_ERR_SOCKET），不是我们的超时。
+- 模型只留三个（SPACE_SELECTABLE_MODELS，12-17 新换景设定下对比 14 个模型后定）：默认 Nano Banana 3-c（取景、家具最贴实拍）、Nano Banana 2.1、GPT 2.6 Flare（材质最像母版但整张重画，家具轻微偏移）。其余模型网关没渠道、只收公开 URL、回传卡 300 秒或会拉远构图。已存的模型选择按 space_studio_model_default_version 重置一次，不在名单里的回到默认（normalizeSpaceModelChoice）。Gemini 系列慢在天token 回传整张图（同样 2.8MB 实测 19 秒 / 203 秒 / 300 秒没传完），GPT 只回地址。实测脚本 scripts/render-timing-bench.ts；每张图分段耗时打在服务端日志“用时 …”，生成记录悬停也能看。
+- 自动轮换只在面板“多模型故障自动轮换”明确打开时生效（服务端 autoModelFallback === true，默认关）；以前人物版漏传开关被当成开启。轮换顺序 GPT 2.6 Flare → Nano Banana 3-c → Nano Banana 2.1（主模型跳过）。天token 的 3-c 通道 61 秒内没开始回图就断开（UND_ERR_SOCKET），不是我们的超时。
 - 人物编排请求里的大 data URL 前端先缩到 1600px JPEG（云端 413）；本机存图 Supabase 备份在后台传，云端仍同步等备份。
 - 换景镜头（A01+）窗口2 = 母版 6 块材质局部特写（buildMaterialCloseupBoard），提示词锁景别与家具大小、按窗口1 已有的面一对一换材质（12-17）。以前给整面背景墙拼图 + “沿用墙板造型、壁柱与壁灯”，近景/竖幅会拉远缩小家具、塞进整面墙和置物架、凭空加壁灯（A04/A05/A06/A08）。特写裁切比例假设母版背景墙居中、左窗右护墙板。本机 4K 收图常卡 300 秒，测试用 2K。
+- 换景产品校色（spaceProductColorLock.ts，12-18）：换景模型会按新背景给家具调色（A01–A09 实测红色少约 2、偏黄约 1.5、略暗；提示词写“颜色与窗口1一致”没用）。出图去雾后用实拍图对齐，结构没变且颜色接近的区域当产品区，按 Lab 均值/标准差校回原图，只改产品区、背景不动；画幅和实拍图不同就跳过（日志“产品校色跳过”）。
+- 实拍图画幅：上传镜头实拍 / 镜头素材时画幅跟随照片（最接近的标准比例，记 aspectRatioUserSet）；老工程没跟随的，换景出图前补测照片尺寸。以前按模板推荐比例（A08 固定 3:4），3:2 原图出 4:3 家具缩小一成、横图被出成竖图。
 
 ## 本地素材文件夹（本机调试兜底）
 - 浏览器 showDirectoryPicker 在内嵌浏览器/受保护目录（桌面、文档、下载、用户目录、盘符根）会 AbortError，云端 Chrome 正常。

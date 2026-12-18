@@ -11,6 +11,7 @@ import path from 'path';
 import crypto from 'crypto';
 import sharp from 'sharp';
 import { dehazeGrade, withClarityClause } from './spaceImageGrading';
+import { lockProductColor } from './spaceProductColorLock';
 import { GcsAssetStorage } from './storage/gcsAssetStorage';
 import { resolveApiConfig, isProviderKeyValid } from '../ai/providerConfig';
 import { resolveImageModel } from '../ai/modelRegistry';
@@ -1158,7 +1159,7 @@ export class SpaceImageGenerationService {
       usedModel = 'manwah-spatial-renderer-v1';
       provenance = 'SOLVER_RESOLVED';
     } else {
-      // 没指定模型时和前端默认一致：GPT 2.6 Flare（见 SPACE_DEFAULT_IMAGE_MODEL）
+      // 没指定模型时和前端默认一致：Nano Banana 3-c（见 SPACE_DEFAULT_IMAGE_MODEL）
       const rawPreferred = input.preferredModel?.trim() || SPACE_DEFAULT_IMAGE_MODEL;
       
       // 统一模型别名映射
@@ -1183,6 +1184,8 @@ export class SpaceImageGenerationService {
       const isStudioSwapMode = input.renderMode === 'studio_swap';
       // 人物入座始终沿用 Human Pass 管线，不受影棚换景模式影响
       const isStudioSwapImageSet = isStudioSwapMode && !isHumanPass;
+      // 换景出图后按这张实拍图把产品颜色校回原图（lockProductColor）；只有真正换背景（有母版、非 A00）才设
+      let swapColorReference: { mimeType: string; data: string } | null = null;
 
       // 编织多模态视觉参考图像 (按工作模式优先级排序)
       const images: Array<{ data: string; mimeType?: string; role?: string }> = [];
@@ -1219,6 +1222,7 @@ export class SpaceImageGenerationService {
         }
 
         if (masterInline && shotCode !== 'A00') {
+          swapColorReference = userPhotoInline || null;
           const swatchBoard = await buildMaterialCloseupBoard(masterInline).catch(() => masterInline);
           images.push({
             data: `data:${swatchBoard.mimeType};base64,${swatchBoard.data}`,
@@ -1268,6 +1272,7 @@ export class SpaceImageGenerationService {
         }
       } else {
         const hasStudioSwapMasterRef = Boolean(isStudioSwapImageSet && masterInline && shotCode !== 'A00');
+        if (hasStudioSwapMasterRef && productInline) swapColorReference = productInline;
         if (productInline) {
           images.push({
             data: `data:${productInline.mimeType};base64,${productInline.data}`,
@@ -2075,6 +2080,22 @@ CORE INVARIANTS:
           }
         } catch (gradeErr: any) {
           console.warn(`[SpaceImageGenerationService] ${shotCode} dehaze grading skipped:`, gradeErr?.message || gradeErr);
+        }
+
+        // 换景模型会按新背景给家具调色（12-18 实测 A01–A09：红色少约 2、偏黄约 1.5、略暗），提示词约束无效。
+        // 以实拍原图为准把产品区颜色校回来；画幅和原图不同（对不齐）时自动跳过。
+        if (swapColorReference) {
+          try {
+            const lock = await lockProductColor(Buffer.from(swapColorReference.data, 'base64'), rawImageBuffer);
+            if (lock.applied) {
+              rawImageBuffer = lock.buffer;
+              console.log(`[SpaceImageGenerationService] ${shotCode} 产品校色：产品区 ${(lock.coverage * 100).toFixed(0)}%，色差 ${lock.deltaEBefore} → ${lock.deltaEAfter}`);
+            } else {
+              console.log(`[SpaceImageGenerationService] ${shotCode} 产品校色跳过：${lock.reason}`);
+            }
+          } catch (lockErr: any) {
+            console.warn(`[SpaceImageGenerationService] ${shotCode} 产品校色失败，保留原结果:`, lockErr?.message || lockErr);
+          }
         }
 
         if (effectiveObjectKey.endsWith('.webp')) {

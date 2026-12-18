@@ -120,11 +120,11 @@ import { InpaintSubmitPayload } from '../components/CanvasInpaintModal';
 import { parseJsonResponse, getAuthHeaders } from '../../../utils/apiUtils';
 import { externalizeInlineImages } from '../engine/inlineImageUploader';
 import { postPosterJson } from '../../../utils/posterJob';
-import { SPACE_DEFAULT_IMAGE_MODEL } from '../../../config/imageModelRegistry';
+import { SPACE_DEFAULT_IMAGE_MODEL, normalizeSpaceModelChoice } from '../../../config/imageModelRegistry';
 
 /** 默认模型改过时递增，已存的模型选择会被重置一次 */
 const SPACE_MODEL_DEFAULT_VERSION_KEY = 'space_studio_model_default_version';
-const SPACE_MODEL_DEFAULT_VERSION = '2026-12-17-gpt26flare';
+const SPACE_MODEL_DEFAULT_VERSION = '2026-12-17-nb3c';
 
 /** 镜头出图（基础机位 / 人物入座）前端最多等多久：服务端后台任务 15 分钟判失败，这里多留 1 分钟 */
 const RENDER_JOB_TIMEOUT_SEC = 16 * 60;
@@ -1068,8 +1068,8 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       if (savedAspect && ['4:3', '16:9', '3:4', '1:1', '9:16', '2:3'].includes(savedAspect)) {
         initialAspect = savedAspect;
       }
-      // 12-17 默认改成 GPT 2.6 Flare（Gemini 系列回传图片常要几分钟，实测见 scripts/render-timing-bench.ts）：
-      // 以前存下的选择只在这次切换时作废一次，之后用户再选什么就记什么
+      // 12-17 模型只留 3-c / 2.1 / GPT 2.6 Flare，默认 Nano Banana 3-c（见 SPACE_SELECTABLE_MODELS）：
+      // 以前存下的选择只在这次切换时作废一次，之后用户再选什么就记什么；不在名单里的回到默认
       let savedModel: string | null = null;
       try {
         if (localStorage.getItem(SPACE_MODEL_DEFAULT_VERSION_KEY) === SPACE_MODEL_DEFAULT_VERSION) {
@@ -1079,8 +1079,8 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
           localStorage.setItem('space_studio_model', SPACE_DEFAULT_IMAGE_MODEL);
         }
       } catch {}
-      if (savedModel && savedModel !== 'gemini-nano-banana-2.1-preview') {
-        initialModel = savedModel;
+      if (savedModel) {
+        initialModel = normalizeSpaceModelChoice(savedModel);
       }
       const savedRes = localStorage.getItem('space_studio_resolution') as RenderResolution;
       if (savedRes && ['1K', '2K', '4K'].includes(savedRes)) {
@@ -2192,10 +2192,22 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       targetShot.revisions?.some((r: any) => r.isUserUploaded || r.metadata?.isUserUploaded)
     );
 
+    // 换景按实拍图画幅出图：老工程里上传时没跟随照片画幅（仍是模板推荐比例）的镜头，出图前补测一次照片尺寸
+    let photoAspectRatio: ImageAspectRatio | undefined;
+    if (isTargetShotUserUploaded && !targetShot.aspectRatioUserSet && !(customSettings as any)?.aspectRatio) {
+      const photoUrl =
+        targetShot.customReferenceImage ||
+        [...(targetShot.revisions || [])].reverse().find((r: any) => r.isUserUploaded || r.metadata?.isUserUploaded)?.imageUrl;
+      photoAspectRatio = resolveHumanPassAspectRatio(undefined, await measureImageSize(photoUrl));
+      if (photoAspectRatio && photoAspectRatio !== targetShot.aspectRatio) {
+        void followPhotoAspectRatio([targetShot.id], photoUrl!, targetShot.id === activeShotId);
+      }
+    }
+
     const activeSettings: GenerationSettings = {
       model: customSettings?.model || computeConfig.model || SPACE_DEFAULT_IMAGE_MODEL,
       resolution: (customSettings as any)?.resolution || computeConfig.resolution || '2K',
-      aspectRatio: (customSettings as any)?.aspectRatio || targetShot.aspectRatio || computeConfig.aspectRatio,
+      aspectRatio: (customSettings as any)?.aspectRatio || photoAspectRatio || targetShot.aspectRatio || computeConfig.aspectRatio,
       autoModelFallback: (customSettings as any)?.autoModelFallback ?? computeConfig.autoModelFallback,
       renderMode: (customSettings as any)?.renderMode || (isTargetShotUserUploaded ? 'studio_swap' : (computeConfig.renderMode || 'orchestration')),
       studioSwapRefinePass: (customSettings as any)?.studioSwapRefinePass ?? computeConfig.studioSwapRefinePass,
@@ -2583,6 +2595,18 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
     }
   };
 
+  // 上传实拍图后镜头画幅跟随照片（取最接近的标准比例，记为用户设定，切镜头不再被模板推荐画幅改回）。
+  // 12-18 实测：3:2 原图按模板 4:3 出图，家具整体缩小约一成；画幅不同也无法逐像素做产品校色。
+  const followPhotoAspectRatio = async (shotIds: string[], src: string, switchCompute: boolean) => {
+    const ratio = resolveHumanPassAspectRatio(undefined, await measureImageSize(src));
+    if (!ratio) return;
+    setShots((prev) => prev.map((s) => (shotIds.includes(s.id) ? { ...s, aspectRatio: ratio, aspectRatioUserSet: true } : s)));
+    if (switchCompute) {
+      setAspectRatio(ratio);
+      handleUpdateComputeConfig({ aspectRatio: ratio });
+    }
+  };
+
   // 📷 单独为特定镜头上传实拍摄影照片（支持本地文件选择与剪贴板粘贴）
   const handleUploadShotPhoto = useCallback(
     async (targetShotId: string, fileOrDataUrl: File | string, fileName?: string) => {
@@ -2687,6 +2711,7 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
       if (activeShotId !== targetShot.id) {
         setActiveShotId(targetShot.id);
       }
+      void followPhotoAspectRatio([targetShot.id], dataUrl, true);
 
       setToastMessage(
         `已成功导入【${targetShot.templateCode} ${targetShot.name}】拍摄镜头照片！底图已就绪，可直接在右侧编排模特并生成入座。`
@@ -3637,7 +3662,10 @@ export const SpaceStudioShell: React.FC<SpaceStudioShellProps> = ({
           : s
       )
     );
-    if (imageUrl) handleUpdateComputeConfig({ renderMode: 'studio_swap' });
+    if (imageUrl) {
+      handleUpdateComputeConfig({ renderMode: 'studio_swap' });
+      void followPhotoAspectRatio(shotIds, imageUrl, shotIds.includes(activeShotId));
+    }
   };
 
   // 户型切换联动：自动重新适配空间蓝图并保持固定
