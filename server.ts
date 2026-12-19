@@ -534,24 +534,28 @@ async function startServer() {
         maskImageUrl = supabaseAdmin.storage.from('masks').getPublicUrl(maskImagePath).data.publicUrl;
 
         // 3. Insert into pre_process_logs table - USE supabaseAdmin to bypass RLS issues
-        const { data: realLogData, error: logError } = await supabaseAdmin
-          .from('pre_process_logs')
-          .insert([
-            {
-              plugin_id: 'mhyf_mask_tool_v1',
-              clean_image_url: cleanImageUrl,
-              mask_image_url: maskImageUrl,
-              created_at: new Date().toISOString()
-            }
-          ])
-          .select();
+        // 日志只是记录：写不进去（如线上缺表 PGRST205、网络断开）只告警，mask 结果照常返回
+        try {
+          const { data: realLogData, error: logError } = await supabaseAdmin
+            .from('pre_process_logs')
+            .insert([
+              {
+                plugin_id: 'mhyf_mask_tool_v1',
+                clean_image_url: cleanImageUrl,
+                mask_image_url: maskImageUrl,
+                created_at: new Date().toISOString()
+              }
+            ])
+            .select();
 
-        if (logError) {
-          console.error('Pre-process log insertion error:', logError);
-          // Don't necessarily throw here if images were uploaded, but let's be strict
-          throw new Error(`Failed to save log: ${logError.message}`);
+          if (logError) {
+            console.warn('Pre-process log insertion failed, mask result still returned:', logError.code, logError.message);
+          } else if (realLogData?.length) {
+            logData = realLogData;
+          }
+        } catch (logErr: any) {
+          console.warn('Pre-process log insertion threw, mask result still returned:', logErr?.message || logErr);
         }
-        if (realLogData) logData = realLogData;
       }
 
       res.json({

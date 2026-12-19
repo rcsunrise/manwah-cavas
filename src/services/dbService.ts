@@ -134,7 +134,9 @@ class DBService {
         timestamp: item.timestamp || Date.now()
       };
 
-      await supabase.from('generation_history').upsert(sbRecord);
+      // supabase-js 不抛异常而是返回 error（如表不存在 404、RLS 拒绝）：只告警，本地历史已保存
+      const { error } = await supabase.from('generation_history').upsert(sbRecord);
+      if (error) console.warn("Supabase history save non-blocking warning:", error.code, error.message);
     } catch (e) {
       console.warn("Supabase history save non-blocking warning:", e);
     }
